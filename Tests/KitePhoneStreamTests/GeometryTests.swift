@@ -34,7 +34,7 @@ import Testing
     @Test func scroll() {
         let wheel = Geometry.scrollAmount(deltaX: 0, deltaY: 1, precise: false)
         #expect(wheel.h == 0 && wheel.v == 1)
-        let pad = Geometry.scrollAmount(deltaX: 32, deltaY: -64, precise: true)
+        let pad = Geometry.scrollAmount(deltaX: 48, deltaY: -96, precise: true)
         #expect(pad.h == -0.5 && pad.v == -1)
         let huge = Geometry.scrollAmount(deltaX: 0, deltaY: 100, precise: false)
         #expect(huge.v == 16)
