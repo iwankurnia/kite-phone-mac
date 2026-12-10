@@ -28,7 +28,9 @@ if (( tests )); then
     echo "  (test build hit the TestingMacros plugin flake, try $try)"
   done
   if (( ! built )); then grep -E 'error:' "$log" | head -n 20; rm -f "$log"; exit 1; fi
-  if ! swift test --skip-build >"$log" 2>&1; then grep -E 'Test run with|✘' "$log"; tail -n 40 "$log"; rm -f "$log"; exit 1; fi
+  # one test at a time: several tests use real processes, sockets and the main thread, and on a small machine
+  # (GitHub's runner) running them all at once starved them into timeouts
+  if ! swift test --skip-build --no-parallel >"$log" 2>&1; then grep -E 'Test run with|✘' "$log"; tail -n 40 "$log"; rm -f "$log"; exit 1; fi
   grep -E 'Test run with' "$log"
   rm -f "$log"
 fi
