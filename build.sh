@@ -16,7 +16,17 @@ if (( ${#arches[@]} == 2 )); then tools/fetch-tools.sh all; else tools/fetch-too
 
 if (( tests )); then
   echo "Testing..."
-  swift test 2>&1 | grep -vE 'ld: warning: search path' | tail -n 5
+  # swift-testing's macro plugin is now and then left off a compile command when test targets build in parallel
+  # ("plugin for module 'TestingMacros' not found"); build serially and try again when that is the only error.
+  log="$(mktemp)"; ok=0
+  for try in 1 2 3 4; do
+    if swift test -j 1 >"$log" 2>&1; then ok=1; break; fi
+    grep -q "plugin for module 'TestingMacros' not found" "$log" || break
+    echo "  (test build hit the TestingMacros plugin flake, try $try)"
+  done
+  grep -E 'Test run with|✘' "$log" || true
+  if (( ! ok )); then tail -n 40 "$log"; rm -f "$log"; exit 1; fi
+  rm -f "$log"
 fi
 
 bins=()
