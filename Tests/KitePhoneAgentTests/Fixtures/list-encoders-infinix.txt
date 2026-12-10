@@ -1,0 +1,5 @@
+    --video-codec=h264 --video-encoder=c2.mtk.avc.encoder             (hw) [vendor]
+    --video-codec=h264 --video-encoder=c2.android.avc.encoder         (sw)
+    --video-codec=h265 --video-encoder=c2.mtk.hevc.encoder            (hw) [vendor]
+    --video-codec=h265 --video-encoder=c2.android.hevc.encoder        (sw)
+    --video-codec=av1 --video-encoder=c2.android.av1.encoder          (sw)

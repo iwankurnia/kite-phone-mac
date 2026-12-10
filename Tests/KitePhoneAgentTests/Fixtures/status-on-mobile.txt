@@ -1,0 +1,10 @@
+  AC powered: false
+  USB powered: false
+  status: 3
+  level: 41
+@@WIFI
+mWifiInfo SSID: <unknown ssid>, BSSID: <none>, RSSI: -127
+@@TEL
+    mServiceState={mVoiceRegState=0(IN_SERVICE), mDataRegState=0(IN_SERVICE), mOperatorAlphaLong=Telkomsel, mOperatorAlphaShort=TSEL}
+    mSignalStrength=SignalStrength:{mLte=CellSignalStrengthLte: rssi=-61 level=3,mNr=CellSignalStrengthNr: level=0}
+

@@ -1,0 +1,12 @@
+  AC powered: true
+  USB powered: false
+  Wireless powered: false
+  status: 2
+  level: 76
+  Capacity level: 3
+@@WIFI
+mWifiInfo SSID: "Residence4", BSSID: 04:95:e6:30:d1:81, MAC: 46:bb:d7:37:e1:c3, IP: /192.168.0.181, RSSI: -51, Link speed: 19Mbps, Tx Link speed: 19Mbps, Max Supported Tx Link speed: 150Mbps, Rx Link speed: 65Mbps
+@@TEL
+    mServiceState={mVoiceRegState=3(POWER_OFF), mDataRegState=3(POWER_OFF), mOperatorAlphaLong=null, mOperatorAlphaShort=null}
+    mSignalStrength=SignalStrength:{mAverageLevel=0mCdma=CellSignalStrengthCdma: level=0,mGsm=CellSignalStrengthGsm: rssi=2147483647 mLevel=0}
+

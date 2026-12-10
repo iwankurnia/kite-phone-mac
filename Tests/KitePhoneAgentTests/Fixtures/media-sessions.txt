@@ -1,0 +1,8 @@
+      package=com.iwankurnia.music
+      active=true
+      state=PlaybackState {state=PLAYING(3), position=57461, buffered position=124917, speed=1.0}
+      metadata: size=38, description=Rose Petals, S. Carey, Hundred Acres
+      package=com.android.bluetooth
+      active=false
+      state=PlaybackState {state=ERROR(7), position=0}
+      metadata: size=0, description=null

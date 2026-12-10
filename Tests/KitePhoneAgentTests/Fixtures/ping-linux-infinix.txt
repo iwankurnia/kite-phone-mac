@@ -1,0 +1,3 @@
+--- 192.168.0.181 ping statistics ---
+6 packets transmitted, 6 received, +12 duplicates, 0% packet loss, time 1002ms
+rtt min/avg/max/mdev = 15.039/70.793/155.649/57.465 ms
