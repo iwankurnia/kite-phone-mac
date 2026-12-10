@@ -406,6 +406,7 @@ public final class Launchers: @unchecked Sendable {
                 try Files.makeDir(Paths.join(root, m.to.folder))
                 if fm.fileExists(atPath: to) { try fm.removeItem(atPath: to) }
                 if rename(from, to) != 0 { throw CocoaError(.fileWriteUnknown) }
+                Self.hideExtension(to)
                 if m.to.visible { register.append(to) }
             } catch {
                 Log.write("launchers", "\(m.to.appId): could not move \(m.from.folder)/\(m.from.file); written afresh")
@@ -592,12 +593,21 @@ public final class Launchers: @unchecked Sendable {
             try placeBinary(Paths.join(contents, "MacOS", Self.executable))
             if fm.fileExists(atPath: final) { try fm.removeItem(atPath: final) }
             try fm.moveItem(atPath: tmp, toPath: final)
+            Self.hideExtension(final)
             return true
         } catch {
             try? fm.removeItem(atPath: tmp)
             Log.write("launchers", "\(spec.appId): could not write \(spec.folder)/\(spec.file): \(error.localizedDescription)")
             return false
         }
+    }
+
+    /// Names without ".app", as Finder shows Mac apps (the Dock folder showed "TikTok.app"; owner, 2026-12-11).
+    static func hideExtension(_ bundle: String) {
+        var url = URL(fileURLWithPath: bundle)
+        var values = URLResourceValues()
+        values.hasHiddenExtension = true
+        try? url.setResourceValues(values)
     }
 
     /// A hard link to the helper (the same program, its own bundle), or a copy on another volume.
