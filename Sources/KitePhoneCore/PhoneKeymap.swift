@@ -34,3 +34,14 @@ public enum PhoneKeymap {
         return .pass
     }
 }
+
+/// How sharp the phone draws its windows. A Retina Mac has about twice the pixels of the points it shows, and
+/// asking the phone for all of them makes its encoder work hard (and fail at full screen); the phone draws at 70 %
+/// of the Mac's real resolution and the Mac scales the picture up (owner, 2026-12-11). One dp stays one point:
+/// the dpi falls with the pixels. Never under one pixel a point.
+public enum PhoneResolution {
+    public static let share: Double = 0.7
+
+    /// The pixels a point the phone is asked for, on a screen of BACKING pixels a point.
+    public static func scale(_ backing: Double) -> Double { max(1, backing * share) }
+}

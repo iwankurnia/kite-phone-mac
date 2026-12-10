@@ -106,7 +106,7 @@ enum Streaming {
         var windowHeight: Int
     }
 
-    /// On the Mac one Android dp is one point. Follow (KiteOS follow_display): the virtual display is the window's
+    /// On the Mac one Android dp is one point; "pixels" below are PhoneResolution's share of the Mac's own. Follow (KiteOS follow_display): the virtual display is the window's
     /// points × the backing scale in pixels, at dpi 160 × scale, the phone's width in dp and a height limited by the
     /// visible frame less the title bar (320 dp at least), resized with the window (flex). Phone size (the fit
     /// switch): the phone's own w×h/dpi, the video scaled to the window's long side in pixels (max_size), no flex.
@@ -118,7 +118,7 @@ enum Streaming {
     static let flexMaxSize = 1920
 
     static func plan(phoneScreen: [Int]?, screen: ScreenInfo, follow: Bool, isScreen: Bool) -> WindowPlan {
-        let scale = clampScale(screen.scale)
+        let scale = PhoneResolution.scale(clampScale(screen.scale))   // the phone draws at 70 % (points stay)
         let room: Double? = screen.height > 0 ? Double(screen.height) : nil
         let (size, window) = newDisplay(phoneScreen, scale, room, follow: follow && !isScreen, titleRoom: titleRoomMac)
         let px = window ?? pixels(size)

@@ -364,11 +364,11 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         }
     }
 
-    /// RESIZE_DISPLAY with the picture area in pixels (points × the screen's scale).
+    /// RESIZE_DISPLAY with the picture area in pixels (points × the screen's scale × PhoneResolution's share).
     private func sendResize() {
         resizeTimer = nil
         guard request.flex, started, let session, !closed else { return }
-        let scale = window.backingScaleFactor
+        let scale = CGFloat(PhoneResolution.scale(Double(window.backingScaleFactor)))
         guard let px = Geometry.displayPixels(points: picture.bounds.size, scale: scale) else { return }
         if let last = lastResize, last == px { return }
         lastResize = px
