@@ -1,0 +1,64 @@
+// Where things are: the picture in its view, a view point as a frame pixel (scrcpy screen.c
+// sc_screen_convert_window_to_frame_coords), wheel and trackpad scrolls as scrcpy's scroll amounts, and the
+// window's picture area as the size the flex display is asked for.
+import CoreGraphics
+import Foundation
+
+public enum Geometry {
+    /// The picture's rectangle in a view of `bounds` (top-left origin): the frame scaled to fit, centred
+    /// (scrcpy's letterbox render fit; AVLayerVideoGravity.resizeAspect).
+    public static func fitRect(frame: CGSize, in bounds: CGSize) -> CGRect {
+        guard frame.width > 0, frame.height > 0, bounds.width > 0, bounds.height > 0 else {
+            return CGRect(origin: .zero, size: bounds)
+        }
+        let scale = min(bounds.width / frame.width, bounds.height / frame.height)
+        let w = frame.width * scale, h = frame.height * scale
+        return CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+    }
+
+    /// A point in the view (top-left origin, points) as a pixel of the video frame. Points outside the picture
+    /// map outside the frame (the server ignores them), as scrcpy does.
+    public static func framePoint(_ p: CGPoint, viewSize: CGSize, frameSize: CGSize) -> (x: Int32, y: Int32) {
+        let r = fitRect(frame: frameSize, in: viewSize)
+        guard r.width > 0, r.height > 0 else { return (0, 0) }
+        let x = (p.x - r.minX) * frameSize.width / r.width
+        let y = (p.y - r.minY) * frameSize.height / r.height
+        return (Int32(clamping: Int((x).rounded(.down))), Int32(clamping: Int((y).rounded(.down))))
+    }
+
+    /// The position message for a view point, or nil before the frame size is known.
+    public static func position(_ p: CGPoint, viewSize: CGSize, frameWidth: Int, frameHeight: Int) -> ControlPosition? {
+        guard frameWidth > 0, frameHeight > 0, frameWidth <= 0xFFFF, frameHeight <= 0xFFFF else { return nil }
+        let (x, y) = framePoint(p, viewSize: viewSize, frameSize: CGSize(width: frameWidth, height: frameHeight))
+        return ControlPosition(x: x, y: y, width: UInt16(frameWidth), height: UInt16(frameHeight))
+    }
+
+    /// NSEvent scrolling deltas as scrcpy's scroll amounts (SDL's wheel event as scrcpy reads it: x is the
+    /// negated horizontal delta, y the vertical one; one unit = one notch). A mouse wheel's deltas are notches
+    /// already; a trackpad's precise deltas are points, and about ten points make a notch (KiteOS STEP_V120 is
+    /// one notch per wheel click).
+    public static func scrollAmount(deltaX: CGFloat, deltaY: CGFloat, precise: Bool) -> (h: Float, v: Float) {
+        let k: CGFloat = precise ? 0.1 : 1
+        func clamp(_ v: CGFloat) -> Float { Float(min(max(v, -16), 16)) }
+        return (clamp(-deltaX * k), clamp(deltaY * k))
+    }
+
+    /// The picture area in points as the display size asked for in pixels (Windows/KiteOS follow_display:
+    /// one dp a point at the screen's scale, so pixels = points × backingScaleFactor).
+    public static func displayPixels(points: CGSize, scale: CGFloat) -> (width: UInt16, height: UInt16)? {
+        let w = Int((points.width * scale).rounded()), h = Int((points.height * scale).rounded())
+        guard w >= 1, h >= 1 else { return nil }
+        return (UInt16(min(w, 0xFFFF)), UInt16(min(h, 0xFFFF)))
+    }
+
+    /// A picture area kept at the picture's aspect ratio as the window is resized (phone-size mode): the side
+    /// the person drags more leads, the other follows.
+    public static func keepAspect(_ proposed: CGSize, current: CGSize, aspect: CGSize, minWidth: CGFloat) -> CGSize {
+        guard aspect.width > 0, aspect.height > 0 else { return proposed }
+        let ratio = aspect.height / aspect.width
+        let dw = abs(proposed.width - current.width), dh = abs(proposed.height - current.height)
+        var w = dw >= dh ? proposed.width : proposed.height / ratio
+        w = max(w, minWidth)
+        return CGSize(width: w.rounded(), height: (w * ratio).rounded())
+    }
+}

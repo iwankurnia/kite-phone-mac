@@ -1,0 +1,603 @@
+// One window per phone app (or the phone's own screen): KiteOS's kite-phone-splash + kite-decor's phone
+// buttons + kite-phone-keys, the Windows edition's Win/AppFrames.cs and PhoneKeys.cs, with the picture and
+// the input of our own scrcpy client (StreamSession) instead of an adopted scrcpy window.
+//
+// Input (scrcpy's defaults, input_manager.c, mouse_sdk.c, keyboard_sdk.c with --raw-key-events):
+//   left button      the mouse pointer (SC_POINTER_ID_MOUSE), down / move / up; hover moves when no button
+//   right button     BACK_OR_SCREEN_ON          middle button   HOME
+//   button 4         APP_SWITCH                 button 5        expand the notification panel
+//   wheel/trackpad   INJECT_SCROLL_EVENT
+//   keys             INJECT_KEYCODE with the meta state, every key (PhoneKeymap decides the exceptions:
+//                    ⌥↑/⌥↓ one wheel step, ⌘[ Back, ⌘C/⌘X/⌘A the phone's Ctrl+C/X/A, ⌘V the Mac's text pasted
+//                    (SET_CLIPBOARD paste=true, scrcpy's MOD+v), other ⌘ keys the Mac's own, ⌘W closes)
+import AppKit
+import AVFoundation
+import KitePhoneCore
+
+@MainActor
+final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
+    /// kite-phone-splash LONGEST_S
+    static let longestSeconds: TimeInterval = 20
+    /// The flex display follows the window ~200 ms after the resizing stops (the server debounces too).
+    static let resizeDebounce: TimeInterval = 0.2
+    static let minFollowWidth: CGFloat = 320
+    static let minPhoneWidth: CGFloat = 240
+
+    private(set) var request: StreamRequest
+    let window: NSWindow
+    private let root = FrameRootView()
+    private let bar = TitleBarView()
+    private let picture = PictureView()
+    private let splash = SplashView()
+    private var session: StreamSession?
+    private var barHeight: CGFloat = 28
+    private var fitIsPhone: Bool
+    private var closed = false
+    private var programmaticClose = false
+    private var started = false
+    private var fullScreen = false
+    private var splashTimer: Timer?
+    private var resizeTimer: Timer?
+    private var lastResize: (UInt16, UInt16)?
+    private var frameW = 0
+    private var frameH = 0
+
+    // input state
+    private var mouseButtons: UInt32 = 0
+    private var heldKeys: [UInt16: UInt32] = [:]        // Mac key code → Android key code sent down
+    private var repeatCounts: [UInt16: UInt32] = [:]
+    private var consumedKeys: Set<UInt16> = []          // handled at key-down (⌘ shortcuts, Back): no key-up
+    private var wheelKey: UInt16?
+    private var wheelTimer: Timer?
+
+    var appId: String { request.appId }
+    var isOpen: Bool { !closed }
+    var onStarted: (@MainActor () -> Void)?
+    var onFps: (@MainActor (Int) -> Void)?
+    var onEnded: (@MainActor (StreamEnd) -> Void)?
+    var onFitPressed: (@MainActor () -> Void)?
+    var onDisplayId: (@MainActor (Int) -> Void)?
+
+    init(request: StreamRequest, screen: NSScreen?) {
+        self.request = request
+        self.fitIsPhone = request.fitIsPhone
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: max(1, request.windowWidth), height: max(1, request.windowHeight)),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.title = request.title              // the Window menu, Mission Control, the Dock's window list
+        window.identifier = NSUserInterfaceItemIdentifier(request.appId)
+        window.tabbingMode = .disallowed
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.backgroundColor = .windowBackgroundColor
+        window.delegate = self
+        window.contentView = root
+        root.bar = bar
+        root.picture = picture
+        root.splash = splash
+        root.addSubview(picture)
+        root.addSubview(splash)
+        root.addSubview(bar)
+        picture.input = self
+
+        bar.back.target = self; bar.back.action = #selector(backPressed)
+        bar.fit.target = self; bar.fit.action = #selector(fitPressed)
+        bar.full.target = self; bar.full.action = #selector(fullPressed)
+        splash.close.target = self; splash.close.action = #selector(closeByUser)
+        applyTitle()
+        bar.showsFit = request.showFit
+        showFit()
+        measureBar()
+        place(on: screen)
+        window.makeFirstResponder(picture)
+        Log.write("stream", "\(request.appId): window \(request.windowWidth)x\(request.windowHeight) pt" +
+                  "\(request.flex ? ", follows the window" : ", phone size")")
+    }
+
+    // ---------------------------------------------------------------- opening
+
+    /// The Mac's title bar height (traffic lights centred in it): our bar takes the same band.
+    private func measureBar() {
+        let total = window.frame.height
+        let layout = window.contentLayoutRect.height
+        let h = total - layout
+        barHeight = h > 10 && h < 80 ? h.rounded() : 28
+        root.barHeight = barHeight
+        if let zoom = window.standardWindowButton(.zoomButton) {
+            bar.leading = zoom.frame.maxX + 12
+        }
+    }
+
+    /// The asked-for picture size plus the bar, centred on the screen's visible frame (scaled down to fit).
+    private func place(on screen: NSScreen?) {
+        let visible = (screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var w = CGFloat(max(1, request.windowWidth)), h = CGFloat(max(1, request.windowHeight))
+        let room = CGSize(width: visible.width, height: visible.height - barHeight)
+        if w > room.width || h > room.height {
+            let k = min(room.width / w, room.height / h)
+            w = (w * k).rounded(.down); h = (h * k).rounded(.down)
+        }
+        let minW = request.flex ? Self.minFollowWidth : Self.minPhoneWidth
+        window.contentMinSize = NSSize(width: min(minW, w), height: barHeight + 160)
+        window.setContentSize(NSSize(width: w, height: h + barHeight))
+        let size = window.frame.size
+        window.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
+    }
+
+    func show() {
+        window.makeKeyAndOrderFront(nil)
+        startSession()
+    }
+
+    private func startSession() {
+        started = false
+        lastResize = nil
+        frameW = 0; frameH = 0
+        splash.isHidden = false
+        splash.reset(title: request.title, image: FrameImages.appIcon(request.iconPng))
+        picture.displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+        splashTimer?.invalidate()
+        splashTimer = Timer.scheduledTimer(withTimeInterval: Self.longestSeconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.splashTimedOut() }
+        }
+        var cb = StreamSession.Callbacks()
+        cb.onStarted = { [weak self] in self?.streamStarted() }
+        cb.onFps = { [weak self] n in if self?.closed == false { self?.onFps?(n) } }
+        cb.onEnded = { [weak self] log, started in self?.streamEnded(log: log, started: started) }
+        cb.onDisplayId = { [weak self] n in if self?.closed == false { self?.onDisplayId?(n) } }
+        cb.onFrameSize = { [weak self] w, h in self?.frameSizeChanged(w, h) }
+        let s = StreamSession(request: request, layer: picture.displayLayer, callbacks: cb)
+        session = s
+        s.start()
+    }
+
+    // ---------------------------------------------------------------- AppFrame
+
+    func activate() {
+        guard !closed else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        guard !closed else { return }
+        programmaticClose = true
+        window.close()                           // windowWillClose ends the stream, no closedByUser
+    }
+
+    func restart(_ request: StreamRequest) {
+        guard !closed else { return }
+        Log.write("stream", "\(request.appId): restarting")
+        releaseInput()
+        session?.stop()
+        session = nil
+        self.request = request
+        fitIsPhone = request.fitIsPhone
+        bar.showsFit = request.showFit
+        applyTitle()
+        showFit()
+        let minW = request.flex ? Self.minFollowWidth : Self.minPhoneWidth
+        window.contentMinSize = NSSize(width: minW, height: barHeight + 160)
+        startSession()
+    }
+
+    func setFit(_ fitIsPhone: Bool) {
+        self.fitIsPhone = fitIsPhone
+        showFit()
+    }
+
+    // ---------------------------------------------------------------- the stream's events
+
+    private func streamStarted() {
+        guard !closed, session != nil else { return }
+        started = true
+        splashTimer?.invalidate()
+        splashTimer = nil
+        splash.stop()
+        splash.isHidden = true
+        window.makeFirstResponder(picture)
+        // a resize made while connecting reaches the display now
+        if request.flex { scheduleResize(delay: 0) }
+        onStarted?()
+    }
+
+    private func streamEnded(log: String, started: Bool) {
+        guard !closed else { return }
+        Log.write("stream", "\(request.appId): stream ended (\(started ? "after" : "before") the first picture)")
+        session = nil
+        releaseInput()
+        splashTimer?.invalidate()
+        splashTimer = nil
+        // the agent closes the window or restarts it; until then the window says what happened
+        splash.isHidden = false
+        splash.showFailure(title: request.title)
+        onEnded?(.ended(log: log, started: started))
+    }
+
+    private func splashTimedOut() {
+        splashTimer = nil
+        guard !closed, !started else { return }
+        Log.write("stream", "\(request.appId): no picture after \(Int(Self.longestSeconds)) s")
+        splash.showFailure(title: request.title)
+    }
+
+    private func frameSizeChanged(_ w: Int, _ h: Int) {
+        guard !closed else { return }
+        frameW = w; frameH = h
+        // phone-size mode: the window takes the picture's shape (exactly, and turned round on a rotation),
+        // keeping its width (its height when turned) and its top-left corner
+        if !request.flex && !fullScreen && !window.inLiveResize && w > 0 && h > 0 {
+            let area = picture.bounds.size
+            guard area.width > 0, area.height > 0 else { return }
+            let turned = (w > h) != (area.width > area.height)
+            let width = turned ? area.height : area.width
+            var size = CGSize(width: width, height: (width * CGFloat(h) / CGFloat(w)).rounded())
+            if let visible = window.screen?.visibleFrame, size.height + barHeight > visible.height {
+                let k = (visible.height - barHeight) / size.height
+                size = CGSize(width: (size.width * k).rounded(), height: (size.height * k).rounded())
+            }
+            if abs(size.width - area.width) >= 1 || abs(size.height - area.height) >= 1 {
+                let old = window.frame
+                window.setContentSize(NSSize(width: size.width, height: size.height + barHeight))
+                let f = window.frame
+                window.setFrameOrigin(NSPoint(x: old.minX, y: old.maxY - f.height))
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- title bar
+
+    private func applyTitle() {
+        window.title = request.title
+        bar.title.stringValue = request.title
+        bar.icon.image = FrameImages.appIcon(request.iconPng)
+    }
+
+    /// kite-decor's fit switch shows what a click does: kept at the phone's size → "Fit to the window";
+    /// following the window → "Phone size".
+    private func showFit() {
+        if fitIsPhone {
+            bar.setSymbol(bar.fit, symbol: "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left",
+                          tip: "Fit to the window")
+        } else {
+            bar.setSymbol(bar.fit, symbol: "iphone", tip: "Phone size")
+        }
+    }
+
+    @objc private func backPressed() {
+        sendBack()
+        window.makeFirstResponder(picture)
+    }
+
+    @objc private func fitPressed() {
+        onFitPressed?()
+    }
+
+    @objc private func fullPressed() {
+        window.toggleFullScreen(nil)
+    }
+
+    @objc private func closeByUser() {
+        window.performClose(nil)
+    }
+
+    // ---------------------------------------------------------------- NSWindowDelegate
+
+    func windowWillClose(_ notification: Notification) {
+        guard !closed else { return }
+        closed = true
+        releaseInput()
+        splashTimer?.invalidate(); splashTimer = nil
+        resizeTimer?.invalidate(); resizeTimer = nil
+        session?.stop()
+        session = nil
+        Log.write("stream", "\(request.appId): window closed\(programmaticClose ? "" : " by the person")")
+        if !programmaticClose { onEnded?(.closedByUser) }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        bar.setActive(true)
+        window.makeFirstResponder(picture)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        bar.setActive(false)
+        releaseInput()
+    }
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard !request.flex, !fullScreen else { return frameSize }
+        let aspect = frameW > 0 && frameH > 0 ? CGSize(width: frameW, height: frameH)
+            : CGSize(width: request.windowWidth, height: request.windowHeight)
+        let current = CGSize(width: sender.frame.width, height: sender.frame.height - barHeight)
+        let proposed = CGSize(width: frameSize.width, height: frameSize.height - barHeight)
+        let kept = Geometry.keepAspect(proposed, current: current, aspect: aspect, minWidth: Self.minPhoneWidth)
+        return NSSize(width: kept.width, height: kept.height + barHeight)
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        fullScreen = true
+        root.barHidden = true
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        fullScreen = false
+        root.barHidden = false
+        window.makeFirstResponder(picture)
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        if request.flex { scheduleResize(delay: Self.resizeDebounce) }
+    }
+
+    // ---------------------------------------------------------------- flex display
+
+    func pictureResized() {
+        guard request.flex, !closed else { return }
+        scheduleResize(delay: Self.resizeDebounce)
+    }
+
+    private func scheduleResize(delay: TimeInterval) {
+        resizeTimer?.invalidate()
+        resizeTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendResize() }
+        }
+    }
+
+    /// RESIZE_DISPLAY with the picture area in pixels (points × the screen's scale).
+    private func sendResize() {
+        resizeTimer = nil
+        guard request.flex, started, let session, !closed else { return }
+        let scale = window.backingScaleFactor
+        guard let px = Geometry.displayPixels(points: picture.bounds.size, scale: scale) else { return }
+        if let last = lastResize, last == px { return }
+        lastResize = px
+        Log.write("stream", "\(request.appId): resize display \(px.width)x\(px.height)")
+        session.send(.resizeDisplay(width: px.width, height: px.height))
+    }
+
+    // ---------------------------------------------------------------- mouse
+
+    private func position(_ p: CGPoint) -> ControlPosition? {
+        guard let session else { return nil }
+        let size = session.frameSize
+        return Geometry.position(p, viewSize: picture.bounds.size, frameWidth: size.width, frameHeight: size.height)
+    }
+
+    func pictureMouse(_ event: NSEvent, kind: PictureView.MouseKind, at point: CGPoint) {
+        guard let session, started else { return }
+        switch kind {
+        case .down, .dragged, .up, .moved:
+            guard let pos = position(point) else { return }
+            let msg: ControlMessage
+            switch kind {
+            case .down:
+                mouseButtons |= MotionButton.primary
+                msg = .injectTouch(action: .down, pointerId: ControlMessage.pointerIdMouse, position: pos, pressure: 1,
+                                   actionButton: MotionButton.primary, buttons: mouseButtons)
+            case .up:
+                mouseButtons &= ~MotionButton.primary
+                msg = .injectTouch(action: .up, pointerId: ControlMessage.pointerIdMouse, position: pos, pressure: 0,
+                                   actionButton: MotionButton.primary, buttons: mouseButtons)
+            case .dragged:
+                msg = .injectTouch(action: .move, pointerId: ControlMessage.pointerIdMouse, position: pos, pressure: 1,
+                                   actionButton: 0, buttons: mouseButtons)
+            default:
+                guard mouseButtons == 0 else { return }
+                msg = .injectTouch(action: .hoverMove, pointerId: ControlMessage.pointerIdMouse, position: pos,
+                                   pressure: 1, actionButton: 0, buttons: 0)
+            }
+            session.send(msg)
+        case .rightDown:
+            session.send(.backOrScreenOn(action: .down))
+        case .rightUp:
+            session.send(.backOrScreenOn(action: .up))
+        case .otherDown, .otherUp:
+            let action: KeyAction = kind == .otherDown ? .down : .up
+            switch event.buttonNumber {
+            case 2: session.send(.injectKeycode(action: action, keycode: AndroidKey.home, repeatCount: 0, metaState: 0))
+            case 3: session.send(.injectKeycode(action: action, keycode: AndroidKey.appSwitch, repeatCount: 0, metaState: 0))
+            case 4: if action == .down { session.send(.expandNotificationPanel) }
+            default: break
+            }
+        }
+    }
+
+    func pictureScroll(_ event: NSEvent, at point: CGPoint) {
+        guard let session, started, let pos = position(point) else { return }
+        let (h, v) = Geometry.scrollAmount(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+                                           precise: event.hasPreciseScrollingDeltas)
+        guard h != 0 || v != 0 else { return }
+        session.send(.injectScroll(position: pos, hScroll: h, vScroll: v, buttons: mouseButtons))
+    }
+
+    // ---------------------------------------------------------------- keys
+
+    private func flags(_ event: NSEvent) -> UInt { event.modifierFlags.rawValue }
+
+    func pictureKeyDown(_ event: NSEvent) -> Bool {
+        let f = event.modifierFlags
+        let decision = PhoneKeymap.decide(keyCode: event.keyCode, command: f.contains(.command), option: f.contains(.option),
+                                          control: f.contains(.control), shift: f.contains(.shift),
+                                          characters: event.charactersIgnoringModifiers ?? "")
+        switch decision {
+        case .mac:
+            return false
+        case .back:
+            if !event.isARepeat { sendBack() }
+            consumedKeys.insert(event.keyCode)
+            return true
+        case .wheelUp, .wheelDown:
+            consumedKeys.remove(event.keyCode)
+            if !event.isARepeat { startWheel(key: event.keyCode, up: decision == .wheelUp) }
+            return true
+        case .pass:
+            if f.contains(.command) {
+                if !event.isARepeat { commandShortcut(event) }
+                consumedKeys.insert(event.keyCode)
+                return true
+            }
+            // a key-up never seen after a ⌘ shortcut must not swallow this key's own up
+            consumedKeys.remove(event.keyCode)
+            sendKey(event, down: true)
+            return true
+        }
+    }
+
+    func pictureKeyUp(_ event: NSEvent) {
+        if consumedKeys.remove(event.keyCode) != nil { return }
+        if wheelKey == event.keyCode { stopWheel(); return }
+        sendKey(event, down: false)
+    }
+
+    func pictureFlagsChanged(_ event: NSEvent) {
+        let code = event.keyCode
+        if !event.modifierFlags.contains(.option) { stopWheel() }
+        guard KeyMapping.sentModifierCodes.contains(code), let key = KeyMapping.table[code], let session, started else { return }
+        let down = KeyMapping.modifierIsDown(keyCode: code, flags: flags(event))
+        if down == (heldKeys[code] != nil) { return }
+        if down { heldKeys[code] = key } else { heldKeys[code] = nil }
+        session.send(.injectKeycode(action: down ? .down : .up, keycode: key, repeatCount: 0,
+                                    metaState: KeyMapping.metaState(flags: flags(event))))
+    }
+
+    func pictureKeyEquivalent(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let f = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // ⌘W closes the window (the Mac's own, handled here so it works without a menu)
+        if event.keyCode == 0x0D && f == .command { window.performClose(nil); return true }
+        // ⌃⌘F full screen
+        if event.keyCode == 0x03 && f == [.command, .control] { window.toggleFullScreen(nil); return true }
+        // keys without ⌘ (Control combos, function keys) come to keyDown next
+        guard f.contains(.command) else { return false }
+        let decision = PhoneKeymap.decide(keyCode: event.keyCode, command: f.contains(.command), option: f.contains(.option),
+                                          control: f.contains(.control), shift: f.contains(.shift),
+                                          characters: event.charactersIgnoringModifiers ?? "")
+        switch decision {
+        case .pass, .back:
+            return pictureKeyDown(event)
+        default:
+            return false
+        }
+    }
+
+    /// One key down or up as a hardware keyboard's (keyboard_sdk.c with raw key events).
+    private func sendKey(_ event: NSEvent, down: Bool) {
+        guard let session, started else { return }
+        let code = event.keyCode
+        if down {
+            guard let key = KeyMapping.androidKeycode(keyCode: code, charactersIgnoringModifiers: event.charactersIgnoringModifiers)
+            else { return }
+            let count: UInt32 = event.isARepeat ? (repeatCounts[code] ?? 0) + 1 : 0
+            repeatCounts[code] = count
+            heldKeys[code] = key
+            session.send(.injectKeycode(action: .down, keycode: key, repeatCount: count,
+                                        metaState: KeyMapping.metaState(flags: flags(event),
+                                                                        keypad: KeyMapping.keypadCodes.contains(code))))
+        } else {
+            guard let key = heldKeys.removeValue(forKey: code) else { return }
+            repeatCounts[code] = nil
+            session.send(.injectKeycode(action: .up, keycode: key, repeatCount: 0,
+                                        metaState: KeyMapping.metaState(flags: flags(event),
+                                                                        keypad: KeyMapping.keypadCodes.contains(code))))
+        }
+    }
+
+    /// ⌘C / ⌘X / ⌘A: the phone's Ctrl+C / X / A. ⌘V: the Mac's text set on the phone and pasted (scrcpy MOD+v);
+    /// with no text on the Mac's clipboard, the phone's Ctrl+V pastes what the phone has.
+    private func commandShortcut(_ event: NSEvent) {
+        guard let session, started else { return }
+        let ch = (event.charactersIgnoringModifiers ?? "").lowercased()
+        if ch == "v", let text = NSPasteboard.general.string(forType: .string), !text.isEmpty {
+            session.send(.setClipboard(sequence: 0, text: text, paste: true))
+            return
+        }
+        guard let key = KeyMapping.androidKeycode(keyCode: event.keyCode, charactersIgnoringModifiers: ch) else { return }
+        let meta = KeyMapping.metaState(flags: flags(event), commandAsControl: true)
+        session.send(.injectKeycode(action: .down, keycode: key, repeatCount: 0, metaState: meta))
+        session.send(.injectKeycode(action: .up, keycode: key, repeatCount: 0, metaState: meta))
+    }
+
+    /// Android's Back: what scrcpy's right click sends (kite-decor BACK → kite-phone-keys send_back).
+    private func sendBack() {
+        guard let session, started else { return }
+        session.send(.backOrScreenOn(action: .down))
+        session.send(.backOrScreenOn(action: .up))
+    }
+
+    /// kite-phone-keys wheel(): one notch over the picture's middle, again after 400 ms, then every 120 ms.
+    private func startWheel(key: UInt16, up: Bool) {
+        stopWheel()
+        wheelKey = key
+        wheelStep(up: up)
+        wheelTimer = Timer.scheduledTimer(withTimeInterval: Double(PhoneKeymap.firstRepeatMs) / 1000, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.wheelKey == key else { return }
+                self.wheelStep(up: up)
+                self.wheelTimer = Timer.scheduledTimer(withTimeInterval: Double(PhoneKeymap.wheelRepeatMs) / 1000,
+                                                       repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.wheelStep(up: up) }
+                }
+            }
+        }
+    }
+
+    private func wheelStep(up: Bool) {
+        let b = picture.bounds
+        guard let session, started, let pos = position(CGPoint(x: b.midX, y: b.midY)) else { return }
+        session.send(.injectScroll(position: pos, hScroll: 0, vScroll: up ? 1 : -1, buttons: 0))
+    }
+
+    private func stopWheel() {
+        wheelTimer?.invalidate()
+        wheelTimer = nil
+        wheelKey = nil
+    }
+
+    /// Keys and the button let go when the window loses the keys, so nothing stays held on the phone.
+    private func releaseInput() {
+        stopWheel()
+        if let session, started {
+            for (_, key) in heldKeys {
+                session.send(.injectKeycode(action: .up, keycode: key, repeatCount: 0, metaState: 0))
+            }
+            if mouseButtons != 0 {
+                let b = picture.bounds
+                if let pos = position(CGPoint(x: b.midX, y: b.midY)) {
+                    session.send(.injectTouch(action: .up, pointerId: ControlMessage.pointerIdMouse, position: pos,
+                                              pressure: 0, actionButton: MotionButton.primary, buttons: 0))
+                }
+            }
+        }
+        heldKeys.removeAll()
+        repeatCounts.removeAll()
+        consumedKeys.removeAll()
+        mouseButtons = 0
+    }
+}
+
+/// The window's content: the bar at the top (the Mac's title bar band), the picture and splash below it.
+@MainActor
+final class FrameRootView: NSView {
+    weak var bar: TitleBarView?
+    weak var picture: PictureView?
+    weak var splash: SplashView?
+    var barHeight: CGFloat = 28 { didSet { needsLayout = true } }
+    var barHidden = false { didSet { bar?.isHidden = barHidden; needsLayout = true } }
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        let top = barHidden ? 0 : barHeight
+        bar?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+        let area = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+        picture?.frame = area
+        splash?.frame = area
+    }
+}
