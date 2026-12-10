@@ -425,6 +425,9 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
 
     func pictureScroll(_ event: NSEvent, at point: CGPoint) {
         guard let session, started, let pos = position(point) else { return }
+        // no momentum: the page stops when the fingers leave the trackpad (the phone's own lists fling anyway;
+        // the Mac's glide on top made it run on, owner 2026-12-11)
+        if !event.momentumPhase.isEmpty { return }
         let (h, v) = Geometry.scrollAmount(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
                                            precise: event.hasPreciseScrollingDeltas)
         guard h != 0 || v != 0 else { return }
