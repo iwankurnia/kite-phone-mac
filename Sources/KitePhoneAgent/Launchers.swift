@@ -212,7 +212,8 @@ public final class Launchers: @unchecked Sendable {
             let folder = phone.connected ? sections[phone.id]! : storeName(phone.id)
             var files = Set<String>()
             var seen = Set<String>()
-            let screen = LauncherApp(package: Streaming.screen, label: screenLabel, iconPng: "", iconStamp: "")
+            // KiteOS Phone's own icon; its stamp changes with tools/make-icon.swift's drawing so the bundle is redrawn
+            let screen = LauncherApp(package: Streaming.screen, label: screenLabel, iconPng: "", iconStamp: "app-icon-2")
             for app in [screen] + phone.apps where seen.insert(app.package).inserted {
                 let label = safeName(app.label, app.package)
                 var file = label + ".app"
