@@ -8,6 +8,10 @@ the same companion app on the phone ([kite-phone-companion](https://github.com/i
 Underneath it is [scrcpy](https://github.com/Genymobile/scrcpy)'s server over adb, with a client of its own that
 decodes the picture in hardware (VideoToolbox). Nothing goes through the internet.
 
+Every phone app is a Mac app of its own while the phone is connected, with its own Dock icon and name and found by
+Spotlight: they sit in a folder **Apps on <phone>** that KiteOS Phone keeps on the right of the Dock (it is put there
+once; take it out and it stays out). The folder empties while the phone is away and fills again when it comes back.
+
 Download `KitePhone-<version>-macos.zip` from the releases, unzip it and move **KiteOS Phone** to Applications.
 It is not notarised: the first time, right-click it and choose **Open**. The user guide is
 [docs/USING.md](docs/USING.md).
@@ -27,6 +31,8 @@ macOS 14 or later with the Command Line Tools (`xcode-select --install`); Xcode 
 - `Sources/KitePhoneMac/`: the menu-bar icon and its panel, notifications, clipboard, power, login item.
 - `Sources/KitePhoneUI/`: the Phone window.
 - `Sources/KitePhone/`: the app itself, which puts the parts together.
+- `Sources/KitePhoneWindow/`: one phone app's window as an app of its own (`Contents/Helpers/KitePhoneWindow`,
+  hard-linked into each `Apps on <phone>/<App>.app`), driven by the app over its socket.
 - `Tests/`: `swift test`, ports of KiteOS's and the Windows edition's tests with the same real-phone fixtures.
 - `Demos/`: each part on its own with fakes, no phone needed (`swift run UIDemo`, `MacDemo`, `StreamDemo`).
 - `tools/tools.conf`: the pinned scrcpy and companion releases; `tools/fetch-tools.sh` lays them out.

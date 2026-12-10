@@ -1,16 +1,25 @@
-// The phone's apps on the Mac (KiteOS: the Start section "Apps on <phone>"; Windows: Start shortcuts). One small
-// window app per phone app, and one for the phone's own screen:
+// The phone's apps on the Mac (KiteOS: the Start section "Apps on <phone>", there only while the phone is
+// connected; Windows: Start shortcuts). One small window app per phone app, and one for the phone's own screen,
+// under the app's own folder (~/Library/Application Support/KitePhone, KITE_PHONE_LAUNCHERS overrides it):
 //
-//   ~/Applications/Apps on <phone name>/<App label>.app
-//     Contents/Info.plist              org.kiteos.Phone.app.<phone>.<package>, the label, KitePhone* keys
-//     Contents/MacOS/KitePhoneWindow   a hard link to KitePhone.app/Contents/Helpers/KitePhoneWindow (a copy on
-//                                      another volume; a symbolic link would make Bundle.main the main app's)
-//     Contents/Resources/AppIcon.icns  the app's icon (Icns), or KiteOS Phone's own
+//   Apps on <phone name>/                the phone's section: a folder kept in the Dock (added once, with
+//     .kite-phone                        KiteOS Phone's icon); its window apps are here only while the phone is
+//     <App label>.app                    connected, registered with LaunchServices (Spotlight finds them)
+//   Phone apps.noindex/<phone id>/       the store: the window apps while the phone is away, unregistered and out
+//     .dock-folder                       of Spotlight's sight (".noindex"); the Dock folder's record
+//     <App label>.app
 //
-// so every phone app window has its own Dock icon, name and ⌘-Tab entry, and every phone app is in Launchpad and
-// Spotlight and can be kept in the Dock. They are kept while the phone is paired (connected or not: removing them
-// would break Dock pins), rewritten only when something changed (no Launchpad churn), removed when an app goes,
-// the phone is forgotten, and by "Remove from this Mac". All the file work runs on one serial queue.
+//   <App label>.app/Contents/Info.plist              org.kiteos.Phone.app.<phone>.<package>, the label, KitePhone*
+//   <App label>.app/Contents/MacOS/KitePhoneWindow   a hard link to KitePhone.app/Contents/Helpers/KitePhoneWindow
+//                                                    (a copy on another volume; a symbolic link would make
+//                                                    Bundle.main the main app's)
+//   <App label>.app/Contents/Resources/AppIcon.icns  the app's icon (Icns), or KiteOS Phone's own
+//
+// so every phone app window has its own Dock icon, name and ⌘-Tab entry. A connection or a disconnection only
+// moves bundles (rename(2)); a bundle is rewritten only when its label, icon or version changed. Forgetting the
+// phone and "Remove from this Mac" take all of it away, the Dock folder too. macOS 27's Apps view lists
+// ~/Applications by fixed categories only, so nothing is put there (the first version did; that is undone once).
+// All the file work runs on one serial queue.
 import Foundation
 import KitePhoneCore
 
@@ -31,9 +40,13 @@ public struct LauncherApp: Equatable, Sendable {
 public struct LauncherPhone: Equatable, Sendable {
     public var id: String
     public var name: String
+    /// Connected now: its window apps are in its section; otherwise in the store.
+    public var connected: Bool
     public var apps: [LauncherApp]
 
-    public init(id: String, name: String, apps: [LauncherApp]) { self.id = id; self.name = name; self.apps = apps }
+    public init(id: String, name: String, connected: Bool, apps: [LauncherApp]) {
+        self.id = id; self.name = name; self.connected = connected; self.apps = apps
+    }
 }
 
 /// A window app as it should be on disk.
@@ -43,7 +56,7 @@ struct LauncherSpec: Equatable, Sendable {
     var label: String
     var iconPng: String
     var iconStamp: String
-    /// "Apps on <phone>"
+    /// Relative to the root: "Apps on <phone>" (connected) or "Phone apps.noindex/<id>" (away).
     var folder: String
     /// "<label>.app"
     var file: String
@@ -51,11 +64,11 @@ struct LauncherSpec: Equatable, Sendable {
     var key: String { phoneId + "\u{0}" + package }
     var appId: String { Paths.appIdFor(phoneId, package) }
     var bundleId: String { Launchers.bundleId(phoneId: phoneId, package: package) }
+    var visible: Bool { Launchers.isSection(folder) }
 }
 
-/// A window app found on disk (only bundles with our keys, in folders with our mark).
+/// A window app found on disk (only bundles with our keys, in our folders).
 struct InstalledLauncher: Equatable, Sendable {
-    var path: String
     var folder: String
     var file: String
     var phoneId: String
@@ -65,14 +78,39 @@ struct InstalledLauncher: Equatable, Sendable {
     var iconStamp: String
 
     var key: String { phoneId + "\u{0}" + package }
+    var visible: Bool { Launchers.isSection(folder) }
+
+    func same(_ spec: LauncherSpec, version v: String) -> Bool {
+        label == spec.label && version == v && iconStamp == spec.iconStamp
+    }
+}
+
+/// What a sync does.
+struct LauncherChanges: Equatable {
+    var write: [LauncherSpec] = []
+    /// Unchanged bundles that only change place (connected / away, the phone renamed): renamed, never rewritten.
+    var move: [Move] = []
+    var remove: [InstalledLauncher] = []
+
+    struct Move: Equatable {
+        var from: InstalledLauncher
+        var to: LauncherSpec
+    }
+
+    var isEmpty: Bool { write.isEmpty && move.isEmpty && remove.isEmpty }
 }
 
 public final class Launchers: @unchecked Sendable {
     static let screenLabel = "Phone screen"
     static let executable = "KitePhoneWindow"
-    /// A folder of ours carries this file (the phone's id in it): nothing else is ever touched or removed.
+    static let sectionPrefix = "Apps on "
+    static let storeFolder = "Phone apps.noindex"
+    /// A section of ours carries this file (the phone's id in it): no other folder is ever touched or removed.
     static let mark = ".kite-phone"
-    static let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    /// In the store: the section the Dock was given once (never added again, even after the person took it out).
+    static let dockRecord = ".dock-folder"
+    /// Files of the Mac's own in a folder (the custom icon, Finder's) that do not keep it from being empty.
+    static let ignored: Set<String> = [mark, ".DS_Store", ".localized", "Icon\r"]
     /// Changes come in bursts (an app list, its icons, the state): one sync a second at most.
     static let settle = 1.0
 
@@ -80,20 +118,23 @@ public final class Launchers: @unchecked Sendable {
     let helperBinary: String
     let version: String
     let fallbackIcon: String?
-    /// Off in tests: LaunchServices is not told.
-    let register: Bool
+    let shell: LauncherShell
+    /// Where the first version put the sections (~/Applications): emptied of ours once.
+    let legacyRoot: String?
     private let queue = DispatchQueue(label: "org.kiteos.Phone.launchers")
     /// What the last sync left on disk (queue only); nil until the first, which looks at every bundle.
-    private var applied: [LauncherSpec]?
+    private var applied: [LauncherPhone]?
+    private var migrated = false
     private let pending = Locked<(@Sendable () -> [LauncherPhone])?>(nil)
     private let off = Locked(false)
 
-    init(root: String, helperBinary: String, version: String, fallbackIcon: String?, register: Bool) {
+    init(root: String, helperBinary: String, version: String, fallbackIcon: String?, shell: LauncherShell,
+         legacyRoot: String?) {
         self.root = root; self.helperBinary = helperBinary; self.version = version
-        self.fallbackIcon = fallbackIcon; self.register = register
+        self.fallbackIcon = fallbackIcon; self.shell = shell; self.legacyRoot = legacyRoot
     }
 
-    /// The app's own: ~/Applications (KITE_PHONE_LAUNCHERS overrides it), the helper inside the bundle
+    /// The app's own: the root under Paths.home (KITE_PHONE_LAUNCHERS overrides it), the helper inside the bundle
     /// (Contents/Helpers/KitePhoneWindow, or beside the executable for `swift run`). nil without a helper: the
     /// windows then stay in the app itself.
     public static func standard() -> Launchers? {
@@ -107,10 +148,11 @@ public final class Launchers: @unchecked Sendable {
             Log.write("launchers", "no \(executable) next to the app: phone windows stay in the app")
             return nil
         }
-        let root = env["KITE_PHONE_LAUNCHERS"].flatMap { $0.isEmpty ? nil : $0 } ?? Paths.join(NSHomeDirectory(), "Applications")
+        let root = env["KITE_PHONE_LAUNCHERS"].flatMap { $0.isEmpty ? nil : $0 } ?? Paths.home
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         let icon = Bundle.main.path(forResource: "AppIcon", ofType: "icns")
-        return Launchers(root: root, helperBinary: helper, version: version, fallbackIcon: icon, register: true)
+        return Launchers(root: root, helperBinary: helper, version: version, fallbackIcon: icon,
+                         shell: MacLauncherShell(folderIcon: icon), legacyRoot: Paths.join(NSHomeDirectory(), "Applications"))
     }
 
     // ------------------------------------------------------------------ names (pure)
@@ -140,19 +182,33 @@ public final class Launchers: @unchecked Sendable {
         return out.isEmpty ? fallback : out
     }
 
-    static func folderName(_ phoneName: String) -> String { "Apps on " + safeName(phoneName, "Phone") }
+    static func folderName(_ phoneName: String) -> String { sectionPrefix + safeName(phoneName, "Phone") }
+    static func storeName(_ phoneId: String) -> String { Paths.join(storeFolder, phoneId) }
+    static func isSection(_ folder: String) -> Bool { folder.hasPrefix(sectionPrefix) && !folder.contains("/") }
 
-    /// Every window app the phones want, the phone's own screen first. Two phones of one name get their ids in
-    /// the folder's name; two apps of one label (Finder ignores case) get their package in the file's name.
-    static func plan(_ phones: [LauncherPhone]) -> [LauncherSpec] {
-        var specs: [LauncherSpec] = []
-        var folders = Set<String>()
+    /// Each phone's section ("Apps on <name>"; two phones of one name get their ids in it).
+    static func sections(_ phones: [LauncherPhone]) -> [String: String] {
+        var out: [String: String] = [:]
+        var taken = Set<String>()
         for phone in phones {
             var folder = folderName(phone.name)
-            if !folders.insert(folder.lowercased()).inserted {
+            if !taken.insert(folder.lowercased()).inserted {
                 folder += " (\(phone.id))"
-                folders.insert(folder.lowercased())
+                taken.insert(folder.lowercased())
             }
+            out[phone.id] = folder
+        }
+        return out
+    }
+
+    /// Every window app the phones want, the phone's own screen first, in the phone's section when it is
+    /// connected and in the store when not. Two apps of one label (Finder ignores case) get their package in the
+    /// file's name.
+    static func plan(_ phones: [LauncherPhone]) -> [LauncherSpec] {
+        let sections = sections(phones)
+        var specs: [LauncherSpec] = []
+        for phone in phones {
+            let folder = phone.connected ? sections[phone.id]! : storeName(phone.id)
             var files = Set<String>()
             var seen = Set<String>()
             let screen = LauncherApp(package: Streaming.screen, label: screenLabel, iconPng: "", iconStamp: "")
@@ -194,34 +250,35 @@ public final class Launchers: @unchecked Sendable {
         ]
     }
 
-    /// What to write (new, or changed: place, label, icon, version) and what to remove (gone, or moved).
-    static func changes(desired: [LauncherSpec], installed: [InstalledLauncher], version: String)
-        -> (write: [LauncherSpec], remove: [InstalledLauncher]) {
+    /// What to write (new, or changed: label, icon, version), move (unchanged, another place) and remove (gone,
+    /// or a spare copy).
+    static func changes(desired: [LauncherSpec], installed: [InstalledLauncher], version: String) -> LauncherChanges {
         var byKey: [String: [InstalledLauncher]] = [:]
         for i in installed { byKey[i.key, default: []].append(i) }
-        var write: [LauncherSpec] = []
-        var remove: [InstalledLauncher] = []
+        var c = LauncherChanges()
         var wanted = Set<String>()
         for spec in desired {
             wanted.insert(spec.key)
-            let have = byKey[spec.key] ?? []
-            let path = Paths.join(spec.folder, spec.file)
-            let same = have.first { Paths.join($0.folder, $0.file) == path }
-            if let same, same.label == spec.label, same.version == version, same.iconStamp == spec.iconStamp {
-                // kept as it is
+            var have = byKey[spec.key] ?? []
+            if let i = have.firstIndex(where: { $0.folder == spec.folder && $0.file == spec.file }) {
+                if !have[i].same(spec, version: version) { c.write.append(spec) }
+                have.remove(at: i)
+            } else if let i = have.firstIndex(where: { $0.same(spec, version: version) }) {
+                c.move.append(.init(from: have[i], to: spec))
+                have.remove(at: i)
             } else {
-                write.append(spec)
+                c.write.append(spec)
             }
-            remove += have.filter { Paths.join($0.folder, $0.file) != path }
+            c.remove += have
         }
-        remove += installed.filter { !wanted.contains($0.key) }
-        return (write, remove)
+        c.remove += installed.filter { !wanted.contains($0.key) }
+        return c
     }
 
     // ------------------------------------------------------------------ the agent's calls
 
-    /// The window apps follow the phones (KiteOS refreshes Start's section when the app list changes). Coalesced:
-    /// the latest snapshot runs, about a second after the first call of a burst.
+    /// The window apps follow the phones (KiteOS refreshes Start's section when the app list or the connection
+    /// changes). Coalesced: the latest snapshot runs, about a second after the first call of a burst.
     func sync(_ snapshot: @escaping @Sendable () -> [LauncherPhone]) {
         if off.value { return }
         let first = pending.with { p -> Bool in
@@ -250,16 +307,20 @@ public final class Launchers: @unchecked Sendable {
         }
     }
 
-    /// "Remove from this Mac": every window app and our folders go, and nothing is made again.
+    /// "Remove from this Mac": every window app, the sections, the store and the Dock folders go, and nothing is
+    /// made again.
     func removeAll() async {
         off.value = true
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
-                let all = scan()
-                removeBundles(all)
-                removeEmptyFolders(keep: [])
+                migrateOnce()
+                let ids = Set(knownPhones().keys)
+                var dock = false
+                for id in ids { dock = forgetPhone(id) || dock }
+                try? FileManager.default.removeItem(atPath: Paths.join(root, Self.storeFolder))
+                if dock { shell.restartDock() }
                 applied = []
-                Log.write("launchers", "removed \(all.count) window apps")
+                Log.write("launchers", "removed the window apps of \(ids.count) phones")
                 c.resume()
             }
         }
@@ -268,75 +329,239 @@ public final class Launchers: @unchecked Sendable {
     // ------------------------------------------------------------------ on the queue
 
     func apply(_ phones: [LauncherPhone]) {
+        migrateOnce()
+        if let applied, applied == phones { return }
         let desired = Self.plan(phones)
-        if let applied, applied == desired { return }
-        let installed = scan()
-        let (write, remove) = Self.changes(desired: desired, installed: installed, version: version)
-        removeBundles(remove)
-        var written: [String] = []
-        for spec in write where writeBundle(spec) { written.append(bundlePath(spec)) }
+        let sections = Self.sections(phones)
+        var dock = false
+        // phones forgotten: everything of theirs goes
+        let paired = Set(phones.map(\.id))
+        for id in knownPhones().keys where !paired.contains(id) {
+            dock = forgetPhone(id) || dock
+            Log.write("launchers", "\(id): forgotten; its window apps and section are removed")
+        }
+        for phone in phones { dock = prepare(phone, sections[phone.id]!) || dock }
+        let installed = scan().filter { paired.contains($0.phoneId) }
+        let c = Self.changes(desired: desired, installed: installed, version: version)
+        let written = execute(c)
         // kept bundles whose program is not the app's own any more (the app was updated or rebuilt): linked again
-        let writtenSet = Set(written)
         var relinked = 0
-        for spec in desired where !writtenSet.contains(bundlePath(spec)) {
+        for spec in desired where !written.contains(bundlePath(spec)) {
             if relinkIfStale(bundlePath(spec)) { relinked += 1 }
         }
-        removeEmptyFolders(keep: Set(desired.map(\.folder)))
-        registerBundles(written)
-        applied = desired
-        if !write.isEmpty || !remove.isEmpty || relinked > 0 {
-            Log.write("launchers", "\(desired.count) window apps: \(write.count) written, \(remove.count) removed, \(relinked) relinked")
+        removeOldSections(keep: Set(sections.values))
+        if dock { shell.restartDock() }
+        applied = phones
+        if !c.isEmpty || relinked > 0 {
+            let shown = desired.filter(\.visible).count
+            Log.write("launchers", "\(desired.count) window apps (\(shown) in sections, \(desired.count - shown) stored): " +
+                      "\(c.write.count) written, \(c.move.count) moved, \(c.remove.count) removed, \(relinked) relinked")
         }
     }
 
     func ensureNow(_ phones: [LauncherPhone], phoneId: String, package: String, fallback: LauncherApp) -> String? {
-        let specs = Self.plan(phones)
-        var spec = specs.first { $0.phoneId == phoneId && $0.package == package }
-        if spec == nil, phones.contains(where: { $0.id == phoneId }) {
-            // an app the list does not have (yet): its own file in the phone's folder
-            let more = phones.map { $0.id == phoneId ? LauncherPhone(id: $0.id, name: $0.name, apps: $0.apps + [fallback]) : $0 }
+        migrateOnce()
+        guard let phone = phones.first(where: { $0.id == phoneId }) else { return nil }
+        var spec = Self.plan(phones).first { $0.phoneId == phoneId && $0.package == package }
+        if spec == nil {
+            // an app the list does not have (yet): its own file with the phone's
+            let more = phones.map { $0.id == phoneId ? LauncherPhone(id: $0.id, name: $0.name, connected: $0.connected,
+                                                                    apps: $0.apps + [fallback]) : $0 }
             spec = Self.plan(more).first { $0.phoneId == phoneId && $0.package == package }
         }
         guard let spec else { return nil }
+        if prepare(phone, Self.sections(phones)[phoneId]!) { shell.restartDock() }
         let path = bundlePath(spec)
-        if let have = readBundle(path), have.key == spec.key, have.label == spec.label, have.version == version,
-           have.iconStamp == spec.iconStamp, Files.isFile(Paths.join(path, "Contents", "MacOS", Self.executable)) {
-            _ = relinkIfStale(path)
-            return path
-        }
-        guard writeBundle(spec) else { return nil }
-        registerBundles([path])
-        Log.write("launchers", "\(spec.appId): window app written")
+        let c = Self.changes(desired: [spec], installed: scan().filter { $0.key == spec.key }, version: version)
+        let written = execute(c)
+        if !written.contains(path) { _ = relinkIfStale(path) }
+        guard Files.isFile(Paths.join(path, "Contents", "Info.plist")) else { return nil }
+        if !c.isEmpty { Log.write("launchers", "\(spec.appId): window app made ready") }
         return path
     }
 
-    func bundlePath(_ spec: LauncherSpec) -> String { Paths.join(root, spec.folder, spec.file) }
+    /// Writes, moves and removes; LaunchServices learns of what is in a section and forgets what left one.
+    /// Returns the paths written.
+    @discardableResult
+    func execute(_ c: LauncherChanges) -> Set<String> {
+        let fm = FileManager.default
+        var register: [String] = []
+        shell.unregister(c.remove.filter(\.visible).map(path))
+        for b in c.remove { try? fm.removeItem(atPath: path(b)) }
+        var written = Set<String>()
+        var rewrite: [LauncherSpec] = []
+        for m in c.move {
+            let from = path(m.from), to = bundlePath(m.to)
+            if m.from.visible {
+                // away: its stream ends anyway; a window app still quitting is moved all the same (APFS renames a
+                // running bundle without harm)
+                if !m.to.visible && shell.isRunning(m.to.bundleId) {
+                    Log.write("launchers", "\(m.to.appId): still running; moved to the store all the same")
+                }
+                shell.unregister([from])
+            }
+            do {
+                try Files.makeDir(Paths.join(root, m.to.folder))
+                if fm.fileExists(atPath: to) { try fm.removeItem(atPath: to) }
+                if rename(from, to) != 0 { throw CocoaError(.fileWriteUnknown) }
+                if m.to.visible { register.append(to) }
+            } catch {
+                Log.write("launchers", "\(m.to.appId): could not move \(m.from.folder)/\(m.from.file); written afresh")
+                try? fm.removeItem(atPath: from)
+                rewrite.append(m.to)
+            }
+        }
+        for spec in c.write + rewrite where writeBundle(spec) {
+            written.insert(bundlePath(spec))
+            if spec.visible { register.append(bundlePath(spec)) }
+        }
+        shell.register(register)
+        return written
+    }
 
-    /// Our window apps on disk: bundles with our keys in "Apps on ..." folders with our mark.
+    func bundlePath(_ spec: LauncherSpec) -> String { Paths.join(root, spec.folder, spec.file) }
+    func path(_ b: InstalledLauncher) -> String { Paths.join(root, b.folder, b.file) }
+
+    /// The phone's section (marked, with KiteOS Phone's icon, kept even when empty) and store; the section goes
+    /// into the Dock once. A renamed phone's Dock folder follows its section. True when the Dock changed.
+    func prepare(_ phone: LauncherPhone, _ section: String) -> Bool {
+        let fm = FileManager.default
+        let dir = Paths.join(root, section)
+        let store = Paths.join(root, Self.storeName(phone.id))
+        do {
+            try Files.makeDir(dir)
+            try Files.makeDir(store)
+            let mark = Paths.join(dir, Self.mark)
+            if !Files.isFile(mark) { try Data((phone.id + "\n").utf8).write(to: URL(fileURLWithPath: mark)) }
+        } catch {
+            Log.write("launchers", "\(phone.id): could not make \(section): \(error.localizedDescription)")
+            return false
+        }
+        if !fm.fileExists(atPath: Paths.join(dir, "Icon\r")) { shell.setFolderIcon(dir) }
+        let record = Paths.join(store, Self.dockRecord)
+        let recorded = (try? String(contentsOfFile: record, encoding: .utf8))?.trimmingCharacters(in: .newlines)
+        var changed = false
+        if let recorded {
+            if recorded != dir && shell.dockFolders().contains(where: { Self.samePath($0, recorded) }) {
+                // the phone was renamed: its Dock folder points at the new section, where it was
+                changed = shell.replaceDockFolder(recorded, with: dir, label: section)
+                Log.write("launchers", "\(phone.id): the Dock folder follows the section to \(section)")
+            }
+        } else if !shell.dockFolders().contains(where: { Self.samePath($0, dir) }) {
+            changed = shell.addDockFolder(dir, label: section)
+            Log.write("launchers", "\(phone.id): \(section) \(changed ? "added to" : "could not be added to") the Dock")
+        }
+        if recorded != dir { try? Data((dir + "\n").utf8).write(to: URL(fileURLWithPath: record)) }
+        return changed
+    }
+
+    /// A forgotten phone: its bundles (unregistered), sections, store and Dock folder go. True when the Dock
+    /// changed.
+    func forgetPhone(_ id: String) -> Bool {
+        let fm = FileManager.default
+        let all = scan().filter { $0.phoneId == id }
+        shell.unregister(all.filter(\.visible).map(path))
+        for b in all { try? fm.removeItem(atPath: path(b)) }
+        var folders = knownPhones()[id] ?? []
+        let store = Paths.join(root, Self.storeName(id))
+        if let recorded = (try? String(contentsOfFile: Paths.join(store, Self.dockRecord), encoding: .utf8))?
+            .trimmingCharacters(in: .newlines) {
+            folders.append(recorded)
+        }
+        var dock = false
+        for f in Set(folders) where shell.dockFolders().contains(where: { Self.samePath($0, f) }) {
+            dock = shell.removeDockFolder(f) || dock
+        }
+        for f in Set(folders) where Files.isFile(Paths.join(f, Self.mark)) { removeIfOursOnly(f) }
+        try? fm.removeItem(atPath: store)
+        return dock
+    }
+
+    /// Sections of a renamed phone, emptied by the moves: they go.
+    func removeOldSections(keep: Set<String>) {
+        for (_, folders) in knownPhones() {
+            for f in folders where !keep.contains(URL(fileURLWithPath: f).lastPathComponent) { removeIfOursOnly(f) }
+        }
+    }
+
+    private func removeIfOursOnly(_ dir: String) {
+        let rest = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { !Self.ignored.contains($0) }
+        if rest.isEmpty { try? FileManager.default.removeItem(atPath: dir) }
+    }
+
+    /// Phone id -> its marked sections (absolute paths), and the phones that have a store.
+    func knownPhones() -> [String: [String]] {
+        let fm = FileManager.default
+        var out: [String: [String]] = [:]
+        for folder in (try? fm.contentsOfDirectory(atPath: root)) ?? [] where Self.isSection(folder) {
+            let dir = Paths.join(root, folder)
+            guard let id = Self.markedId(dir) else { continue }
+            out[id, default: []].append(dir)
+        }
+        for id in (try? fm.contentsOfDirectory(atPath: Paths.join(root, Self.storeFolder))) ?? [] where !id.hasPrefix(".") {
+            if out[id] == nil { out[id] = [] }
+        }
+        return out
+    }
+
+    static func markedId(_ dir: String) -> String? {
+        guard let text = try? String(contentsOfFile: Paths.join(dir, mark), encoding: .utf8) else { return nil }
+        let id = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
+
+    static func samePath(_ a: String, _ b: String) -> Bool {
+        func norm(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path }
+        return norm(a) == norm(b)
+    }
+
+    /// Our window apps on disk: bundles with our keys in our sections and the store.
     func scan() -> [InstalledLauncher] {
         let fm = FileManager.default
+        var folders: [String] = []
+        for folder in ((try? fm.contentsOfDirectory(atPath: root)) ?? []).sorted() where Self.isSection(folder) {
+            if Files.isFile(Paths.join(root, folder, Self.mark)) { folders.append(folder) }
+        }
+        for id in ((try? fm.contentsOfDirectory(atPath: Paths.join(root, Self.storeFolder))) ?? []).sorted() where !id.hasPrefix(".") {
+            folders.append(Self.storeName(id))
+        }
         var out: [InstalledLauncher] = []
-        for folder in ((try? fm.contentsOfDirectory(atPath: root)) ?? []).sorted() where folder.hasPrefix("Apps on ") {
-            let dir = Paths.join(root, folder)
-            guard Files.isFile(Paths.join(dir, Self.mark)) else { continue }
-            for file in ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).sorted() where file.hasSuffix(".app") {
-                if let found = readBundle(Paths.join(dir, file)) { out.append(found) }
+        for folder in folders {
+            for file in ((try? fm.contentsOfDirectory(atPath: Paths.join(root, folder))) ?? []).sorted() where file.hasSuffix(".app") {
+                if let found = readBundle(root, folder, file) { out.append(found) }
             }
         }
         return out
     }
 
-    func readBundle(_ path: String) -> InstalledLauncher? {
+    func readBundle(_ base: String, _ folder: String, _ file: String) -> InstalledLauncher? {
+        let path = Paths.join(base, folder, file)
         guard let data = FileManager.default.contents(atPath: Paths.join(path, "Contents", "Info.plist")),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let phoneId = plist["KitePhonePhoneId"] as? String, let package = plist["KitePhonePackage"] as? String
         else { return nil }
-        let url = URL(fileURLWithPath: path)
-        return InstalledLauncher(path: path, folder: url.deletingLastPathComponent().lastPathComponent,
-                                 file: url.lastPathComponent, phoneId: phoneId, package: package,
+        return InstalledLauncher(folder: folder, file: file, phoneId: phoneId, package: package,
                                  label: plist["CFBundleName"] as? String ?? "",
                                  version: plist["KitePhoneVersion"] as? String ?? "",
                                  iconStamp: plist["KitePhoneIconStamp"] as? String ?? "")
+    }
+
+    /// The first version's sections in ~/Applications (marked ones only): unregistered and removed, once.
+    func migrateOnce() {
+        guard !migrated else { return }
+        migrated = true
+        guard let legacyRoot, !Self.samePath(legacyRoot, root) else { return }
+        let fm = FileManager.default
+        for folder in (try? fm.contentsOfDirectory(atPath: legacyRoot)) ?? [] where Self.isSection(folder) {
+            let dir = Paths.join(legacyRoot, folder)
+            guard Files.isFile(Paths.join(dir, Self.mark)) else { continue }
+            let ours = ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".app") }
+                .filter { readBundle(legacyRoot, folder, $0) != nil }.map { Paths.join(dir, $0) }
+            shell.unregister(ours)
+            for b in ours { try? fm.removeItem(atPath: b) }
+            removeIfOursOnly(dir)
+            Log.write("launchers", "moved away from ~/Applications: \(folder) (\(ours.count) window apps) removed")
+        }
     }
 
     /// Writes the bundle beside its place, then puts it there (an older one at that path goes).
@@ -348,8 +573,6 @@ public final class Launchers: @unchecked Sendable {
         let tmp = Paths.join(dir, ".\(spec.file).\(getpid()).tmp")
         do {
             try Files.makeDir(dir)
-            let mark = Paths.join(dir, Self.mark)
-            if !Files.isFile(mark) { try Data((spec.phoneId + "\n").utf8).write(to: URL(fileURLWithPath: mark)) }
             try? fm.removeItem(atPath: tmp)
             let contents = Paths.join(tmp, "Contents")
             try Files.makeDir(Paths.join(contents, "MacOS"))
@@ -385,7 +608,7 @@ public final class Launchers: @unchecked Sendable {
     /// True when the bundle's program was not the helper's any more and was put back.
     func relinkIfStale(_ bundle: String) -> Bool {
         let exe = Paths.join(bundle, "Contents", "MacOS", Self.executable)
-        if Self.sameProgram(exe, helperBinary) { return false }
+        guard Files.exists(Paths.join(bundle, "Contents")), !Self.sameProgram(exe, helperBinary) else { return false }
         let tmp = exe + ".new"
         do {
             try placeBinary(tmp)
@@ -404,46 +627,5 @@ public final class Launchers: @unchecked Sendable {
         guard stat(a, &sa) == 0, stat(b, &sb) == 0 else { return false }
         if sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino { return true }
         return sa.st_size == sb.st_size && sa.st_mtimespec.tv_sec == sb.st_mtimespec.tv_sec
-    }
-
-    func removeBundles(_ list: [InstalledLauncher]) {
-        guard !list.isEmpty else { return }
-        lsregister(["-u"], list.map(\.path))
-        for b in list { try? FileManager.default.removeItem(atPath: b.path) }
-    }
-
-    /// Our folders with no window app left in them go (a renamed or forgotten phone's).
-    func removeEmptyFolders(keep: Set<String>) {
-        let fm = FileManager.default
-        for folder in (try? fm.contentsOfDirectory(atPath: root)) ?? [] where folder.hasPrefix("Apps on ") && !keep.contains(folder) {
-            let dir = Paths.join(root, folder)
-            guard Files.isFile(Paths.join(dir, Self.mark)) else { continue }
-            let rest = ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { ![Self.mark, ".DS_Store", ".localized"].contains($0) }
-            if rest.isEmpty { try? fm.removeItem(atPath: dir) }
-        }
-    }
-
-    func registerBundles(_ paths: [String]) {
-        guard !paths.isEmpty else { return }
-        lsregister(["-f"], paths)
-    }
-
-    /// LaunchServices learns of new and gone bundles at once (Launchpad, Spotlight, the Dock), fifty at a time.
-    private func lsregister(_ options: [String], _ paths: [String]) {
-        guard register, Files.isFile(Self.lsregister) else { return }
-        for start in stride(from: 0, to: paths.count, by: 50) {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: Self.lsregister)
-            p.arguments = options + Array(paths[start..<min(start + 50, paths.count)])
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            do {
-                try p.run()
-                p.waitUntilExit()
-            } catch {
-                Log.write("launchers", "lsregister: \(error.localizedDescription)")
-                return
-            }
-        }
     }
 }

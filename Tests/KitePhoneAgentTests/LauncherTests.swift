@@ -1,7 +1,7 @@
-// The phone's apps as Mac apps (Launchers: ~/Applications/Apps on <phone>, here a temporary folder) and the window
-// apps' line (FrameWire, RemoteFrames over a real socket in a temporary home, with a stand-in for the helper).
-// Nothing is started: RemoteFrames' startHelper records the bundle instead of opening it, and LaunchServices is not
-// told (register: false).
+// The phone's apps as Mac apps (Launchers: Apps on <phone> and the store, here in a temporary folder) and the
+// window apps' line (FrameWire, RemoteFrames over a real socket in a temporary home, with a stand-in for the
+// helper). Nothing is started and nothing outside the temporary folders is touched: RemoteFrames' startHelper
+// records the bundle instead of opening it, and FakeShell stands in for LaunchServices, the Dock and folder icons.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -14,6 +14,56 @@ func until(_ cond: () -> Bool) async {
     for _ in 0..<250 where !cond() { try? await Task.sleep(nanoseconds: 20_000_000) }
 }
 
+/// LaunchServices, the Dock and Finder's icons, recorded.
+final class FakeShell: LauncherShell, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _registered: [String] = []
+    private var _unregistered: [String] = []
+    private var _dock: [String] = []
+    private var _restarts = 0
+    private var _icons: [String] = []
+    private var _running = Set<String>()
+
+    private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+    var registered: [String] { locked { _registered } }
+    var unregistered: [String] { locked { _unregistered } }
+    var dock: [String] { get { locked { _dock } } set { locked { _dock = newValue } } }
+    var restarts: Int { locked { _restarts } }
+    var icons: [String] { locked { _icons } }
+    var running: Set<String> { get { locked { _running } } set { locked { _running = newValue } } }
+
+    func register(_ bundles: [String]) { locked { _registered += bundles } }
+    func unregister(_ bundles: [String]) { locked { _unregistered += bundles } }
+    func isRunning(_ bundleId: String) -> Bool { locked { _running.contains(bundleId) } }
+    func dockFolders() -> [String] { dock }
+    func addDockFolder(_ folder: String, label: String) -> Bool {
+        locked {
+            if _dock.contains(folder) { return false }
+            _dock.append(folder)
+            return true
+        }
+    }
+    func removeDockFolder(_ folder: String) -> Bool {
+        locked {
+            let n = _dock.count
+            _dock.removeAll { $0 == folder }
+            return _dock.count != n
+        }
+    }
+    func replaceDockFolder(_ old: String, with new: String, label: String) -> Bool {
+        locked {
+            guard let i = _dock.firstIndex(of: old) else { return false }
+            _dock[i] = new
+            return true
+        }
+    }
+    func restartDock() { locked { _restarts += 1 } }
+    func setFolderIcon(_ folder: String) {
+        locked { _icons.append(folder) }
+        FileManager.default.createFile(atPath: Paths.join(folder, "Icon\r"), contents: Data())
+    }
+}
+
 enum LauncherFixture {
     /// A stand-in for the helper program (never run).
     static func helper(_ dir: String) -> String {
@@ -22,9 +72,10 @@ enum LauncherFixture {
         return p
     }
 
-    static func launchers(_ dir: String, version: String = "1.2.3") -> Launchers {
-        Launchers(root: Paths.join(dir, "Applications"), helperBinary: helper(dir), version: version, fallbackIcon: nil,
-                  register: false)
+    static func launchers(_ dir: String, version: String = "1.2.3", shell: LauncherShell = FakeShell(),
+                          helper given: String? = nil) -> Launchers {
+        Launchers(root: Paths.join(dir, "KitePhone"), helperBinary: given ?? helper(dir), version: version, fallbackIcon: nil,
+                  shell: shell, legacyRoot: Paths.join(dir, "Applications"))
     }
 
     /// A SIDE px PNG of one colour.
@@ -48,6 +99,8 @@ enum LauncherFixture {
                       videoCodec: "h265", videoBitRate: 16_000_000, videoBufferMs: 0, codecOptions: "a=1", screenOff: true,
                       windowWidth: 400, windowHeight: 800, showFit: true, fitIsPhone: false)
     }
+
+    static func ls(_ dir: String) -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []) }
 }
 
 @Suite struct LauncherNameTests {
@@ -66,28 +119,31 @@ enum LauncherFixture {
         #expect(Launchers.safeName(String(repeating: "a", count: 200), "x").count == 80)
         #expect(Launchers.folderName("Galaxy S24") == "Apps on Galaxy S24")
         #expect(Launchers.folderName("") == "Apps on Phone")
+        #expect(Launchers.isSection("Apps on Pixel") && !Launchers.isSection("Phone apps.noindex/p1"))
     }
 
-    @Test func planScreenFirstAndNoClashes() {
+    @Test func planSectionsWhenConnectedTheStoreWhenAway() {
         let phones = [
-            LauncherPhone(id: "p1", name: "Pixel", apps: [
+            LauncherPhone(id: "p1", name: "Pixel", connected: true, apps: [
                 LauncherApp(package: "com.a", label: "Chat", iconPng: "/i/a.png", iconStamp: "h1"),
                 LauncherApp(package: "com.b", label: "chat", iconPng: "", iconStamp: ""),
                 LauncherApp(package: "com.a", label: "Again", iconPng: "", iconStamp: ""),     // listed twice: once
                 LauncherApp(package: "com.c", label: "", iconPng: "", iconStamp: ""),
             ]),
-            LauncherPhone(id: "p2", name: "Pixel", apps: []),
+            LauncherPhone(id: "p2", name: "Pixel", connected: false, apps: []),
         ]
         let plan = Launchers.plan(phones)
         #expect(plan.map(\.file) == ["Phone screen.app", "Chat.app", "chat (com.b).app", "com.c.app", "Phone screen.app"])
-        #expect(plan.map(\.folder) == ["Apps on Pixel", "Apps on Pixel", "Apps on Pixel", "Apps on Pixel", "Apps on Pixel (p2)"])
+        #expect(plan.map(\.folder) == ["Apps on Pixel", "Apps on Pixel", "Apps on Pixel", "Apps on Pixel", "Phone apps.noindex/p2"])
+        #expect(plan.map(\.visible) == [true, true, true, true, false])
+        #expect(Launchers.sections(phones) == ["p1": "Apps on Pixel", "p2": "Apps on Pixel (p2)"])
         #expect(plan[0].package == Streaming.screen && plan[0].label == "Phone screen" && plan[0].appId == Paths.screenAppId("p1"))
         #expect(plan[1].appId == "phone.p1.com.a" && plan[1].iconStamp == "h1")
         #expect(plan[3].label == "com.c")
     }
 
     @Test func infoPlistCarriesTheWindowsIdentity() {
-        let spec = Launchers.plan([LauncherPhone(id: "p1", name: "Pixel", apps: [
+        let spec = Launchers.plan([LauncherPhone(id: "p1", name: "Pixel", connected: true, apps: [
             LauncherApp(package: "com.my_app", label: "My App", iconPng: "", iconStamp: "h9"),
         ])])[1]
         let p = Launchers.infoPlist(spec, version: "1.0.4")
@@ -101,41 +157,53 @@ enum LauncherFixture {
         #expect(p["KitePhoneAppId"] as? String == "phone.p1.com.my_app")
         #expect(p["KitePhonePhoneId"] as? String == "p1" && p["KitePhonePackage"] as? String == "com.my_app")
         #expect(p["KitePhoneVersion"] as? String == "1.0.4" && p["KitePhoneIconStamp"] as? String == "h9")
-        // and it is a property list
         #expect((try? PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)) != nil)
     }
 
-    @Test func whatToWriteAndWhatToRemove() {
-        let phones = [LauncherPhone(id: "p1", name: "Pixel", apps: [
-            LauncherApp(package: "com.a", label: "A", iconPng: "", iconStamp: "1"),
-            LauncherApp(package: "com.b", label: "B", iconPng: "", iconStamp: "2"),
-        ])]
-        let want = Launchers.plan(phones)
+    @Test func whatToWriteMoveAndRemove() {
+        func phones(_ connected: Bool, _ name: String = "Pixel") -> [LauncherPhone] {
+            [LauncherPhone(id: "p1", name: name, connected: connected, apps: [
+                LauncherApp(package: "com.a", label: "A", iconPng: "", iconStamp: "1"),
+                LauncherApp(package: "com.b", label: "B", iconPng: "", iconStamp: "2"),
+            ])]
+        }
+        let want = Launchers.plan(phones(true))
         func have(_ s: LauncherSpec, label: String? = nil, version: String = "1", stamp: String? = nil, folder: String? = nil) -> InstalledLauncher {
-            InstalledLauncher(path: "/r/\(folder ?? s.folder)/\(s.file)", folder: folder ?? s.folder, file: s.file, phoneId: s.phoneId,
-                              package: s.package, label: label ?? s.label, version: version, iconStamp: stamp ?? s.iconStamp)
+            InstalledLauncher(folder: folder ?? s.folder, file: s.file, phoneId: s.phoneId, package: s.package,
+                              label: label ?? s.label, version: version, iconStamp: stamp ?? s.iconStamp)
         }
         // nothing there: all written
         var c = Launchers.changes(desired: want, installed: [], version: "1")
-        #expect(c.write == want && c.remove.isEmpty)
+        #expect(c.write == want && c.move.isEmpty && c.remove.isEmpty)
         // all there as wanted: nothing
         c = Launchers.changes(desired: want, installed: want.map { have($0) }, version: "1")
-        #expect(c.write.isEmpty && c.remove.isEmpty)
+        #expect(c.isEmpty)
         // a label, an icon, a new version: those written (in place)
         c = Launchers.changes(desired: want, installed: [have(want[0]), have(want[1], label: "Old"), have(want[2], stamp: "x")], version: "1")
-        #expect(c.write.map(\.package) == ["com.a", "com.b"] && c.remove.isEmpty)
+        #expect(c.write.map(\.package) == ["com.a", "com.b"] && c.move.isEmpty && c.remove.isEmpty)
         c = Launchers.changes(desired: want, installed: want.map { have($0, version: "0.9") }, version: "1")
         #expect(c.write.count == 3)
-        // the phone renamed: written in the new folder, the old ones removed
-        c = Launchers.changes(desired: want, installed: want.map { have($0, folder: "Apps on Old") }, version: "1")
-        #expect(c.write.count == 3 && c.remove.count == 3 && c.remove.allSatisfy { $0.folder == "Apps on Old" })
+        // the phone went away: every bundle moves to the store, nothing is rewritten
+        let away = Launchers.plan(phones(false))
+        c = Launchers.changes(desired: away, installed: want.map { have($0) }, version: "1")
+        #expect(c.write.isEmpty && c.remove.isEmpty && c.move.count == 3)
+        #expect(c.move.allSatisfy { $0.from.visible && !$0.to.visible && $0.to.folder == "Phone apps.noindex/p1" })
+        // ... and back when it comes
+        c = Launchers.changes(desired: want, installed: away.map { have($0) }, version: "1")
+        #expect(c.move.count == 3 && c.move.allSatisfy { $0.to.folder == "Apps on Pixel" } && c.write.isEmpty)
+        // came back with a changed icon: that one written in the section, its stored copy removed
+        c = Launchers.changes(desired: want, installed: away.map { have($0, stamp: $0.package == "com.a" ? "old" : nil) }, version: "1")
+        #expect(c.write.map(\.package) == ["com.a"] && c.move.count == 2 && c.remove.map(\.package) == ["com.a"])
+        // the phone renamed: moved to the new section
+        c = Launchers.changes(desired: Launchers.plan(phones(true, "My Pixel")), installed: want.map { have($0) }, version: "1")
+        #expect(c.move.count == 3 && c.move.allSatisfy { $0.to.folder == "Apps on My Pixel" })
         // an app gone from the phone, a forgotten phone: removed
-        let gone = InstalledLauncher(path: "/r/Apps on Pixel/Z.app", folder: "Apps on Pixel", file: "Z.app", phoneId: "p1",
-                                     package: "com.z", label: "Z", version: "1", iconStamp: "")
-        let other = InstalledLauncher(path: "/r/Apps on X/Y.app", folder: "Apps on X", file: "Y.app", phoneId: "p9",
-                                      package: "com.y", label: "Y", version: "1", iconStamp: "")
+        let gone = InstalledLauncher(folder: "Apps on Pixel", file: "Z.app", phoneId: "p1", package: "com.z", label: "Z",
+                                     version: "1", iconStamp: "")
+        let other = InstalledLauncher(folder: "Apps on X", file: "Y.app", phoneId: "p9", package: "com.y", label: "Y",
+                                      version: "1", iconStamp: "")
         c = Launchers.changes(desired: want, installed: want.map { have($0) } + [gone, other], version: "1")
-        #expect(c.write.isEmpty && c.remove == [gone, other])
+        #expect(c.write.isEmpty && c.move.isEmpty && c.remove == [gone, other])
     }
 
     @Test func icnsFromAPng() {
@@ -147,79 +215,159 @@ enum LauncherFixture {
         #expect(Icns.make(png: LauncherFixture.png(8)) == nil)
         #expect(Icns.make(png: Data("not a png".utf8)) == nil)
     }
+
+    @Test func dockTilesAsTheDockWritesThem() {
+        let t = MacLauncherShell.tile("/Users/x/Library/Application Support/KitePhone/Apps on Pixel", label: "Apps on Pixel")
+        let data = t["tile-data"] as? NSDictionary
+        #expect(t["tile-type"] as? String == "directory-tile")
+        #expect((data?["file-data"] as? NSDictionary)?["_CFURLString"] as? String
+                == "file:///Users/x/Library/Application%20Support/KitePhone/Apps%20on%20Pixel/")
+        #expect((data?["file-data"] as? NSDictionary)?["_CFURLStringType"] as? Int == 15)
+        #expect(data?["file-label"] as? String == "Apps on Pixel")
+        #expect(data?["arrangement"] as? Int == 1 && data?["displayas"] as? Int == 1 && data?["showas"] as? Int == 2)
+        #expect(data?["file-type"] as? Int == 2)
+        #expect(MacLauncherShell.tilePath(t) == "/Users/x/Library/Application Support/KitePhone/Apps on Pixel")
+        // the Dock's own Downloads item is read too, and other kinds of tile are not folders
+        let downloads: NSDictionary = ["tile-type": "directory-tile", "tile-data": ["file-data": [
+            "_CFURLString": "file:///Users/x/Downloads/", "_CFURLStringType": 15]]]
+        #expect(MacLauncherShell.tilePath(downloads) == "/Users/x/Downloads")
+        #expect(MacLauncherShell.tilePath(["tile-type": "url-tile"] as NSDictionary) == nil)
+        #expect(Launchers.samePath("/a/b/", "/a/b"))
+    }
 }
 
 @Suite struct LauncherDiskTests {
-    @Test func writesKeepsAndRemovesBundles() throws {
+    @Test func sectionWhileConnectedStoreWhileAway() throws {
         let dir = Temp.dir()
         defer { try? FileManager.default.removeItem(atPath: dir) }
-        let l = LauncherFixture.launchers(dir)
+        let shell = FakeShell()
+        let l = LauncherFixture.launchers(dir, shell: shell)
         let icon = Paths.join(dir, "a.png")
         try LauncherFixture.png(128).write(to: URL(fileURLWithPath: icon))
-        var phones = [LauncherPhone(id: "p1", name: "Pixel", apps: [
-            LauncherApp(package: "com.a", label: "Chat", iconPng: icon, iconStamp: "h1"),
-            LauncherApp(package: "com.b", label: "Maps", iconPng: "", iconStamp: ""),
-        ])]
-        l.apply(phones)
-        let folder = Paths.join(l.root, "Apps on Pixel")
-        let chat = Paths.join(folder, "Chat.app")
-        #expect(Files.isFile(Paths.join(folder, Launchers.mark)))
-        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: folder)) == [".kite-phone", "Phone screen.app", "Chat.app", "Maps.app"])
-        let info = try #require(l.readBundle(chat))
-        #expect(info.phoneId == "p1" && info.package == "com.a" && info.label == "Chat" && info.version == "1.2.3" && info.iconStamp == "h1")
-        // the program is the helper itself (a hard link), the icon made from the PNG
-        let exe = Paths.join(chat, "Contents", "MacOS", "KitePhoneWindow")
-        var a = stat(), b = stat()
-        #expect(stat(exe, &a) == 0 && stat(l.helperBinary, &b) == 0 && a.st_ino == b.st_ino)
-        #expect(FileManager.default.contents(atPath: Paths.join(chat, "Contents", "Resources", "AppIcon.icns"))?.prefix(4) == Data("icns".utf8))
-        #expect(String(data: FileManager.default.contents(atPath: Paths.join(chat, "Contents", "PkgInfo")) ?? Data(), encoding: .utf8) == "APPL????")
+        func phones(_ connected: Bool, name: String = "Pixel", maps: Bool = true) -> [LauncherPhone] {
+            [LauncherPhone(id: "p1", name: name, connected: connected, apps: [
+                LauncherApp(package: "com.a", label: "Chat", iconPng: icon, iconStamp: "h1"),
+            ] + (maps ? [LauncherApp(package: "com.b", label: "Maps", iconPng: "", iconStamp: "")] : []))]
+        }
+        let section = Paths.join(l.root, "Apps on Pixel")
+        let store = Paths.join(l.root, "Phone apps.noindex", "p1")
 
-        // nothing changed: nothing rewritten (Launchpad is not disturbed)
-        let before = try FileManager.default.attributesOfItem(atPath: Paths.join(chat, "Contents", "Info.plist"))[.modificationDate] as? Date
+        // paired but away: an empty section in the Dock (once, with the app's icon), the bundles in the store
+        l.apply(phones(false))
+        #expect(LauncherFixture.ls(section) == [".kite-phone", "Icon\r"])
+        #expect(LauncherFixture.ls(store) == [".dock-folder", "Phone screen.app", "Chat.app", "Maps.app"])
+        #expect(shell.dock == [section] && shell.restarts == 1 && shell.icons == [section])
+        #expect(shell.registered.isEmpty)
+        let chatStored = Paths.join(store, "Chat.app")
+        let info = try #require(l.readBundle(store, "", "Chat.app"))
+        #expect(info.phoneId == "p1" && info.package == "com.a" && info.label == "Chat" && info.version == "1.2.3" && info.iconStamp == "h1")
+        let exe = Paths.join(chatStored, "Contents", "MacOS", "KitePhoneWindow")
+        var a = stat(), b = stat()
+        #expect(stat(exe, &a) == 0 && stat(l.helperBinary, &b) == 0 && a.st_ino == b.st_ino)    // a hard link
+        #expect(FileManager.default.contents(atPath: Paths.join(chatStored, "Contents", "Resources", "AppIcon.icns"))?.prefix(4) == Data("icns".utf8))
+        let plist = Paths.join(chatStored, "Contents", "Info.plist")
+        let written = try FileManager.default.attributesOfItem(atPath: plist)[.modificationDate] as? Date
+        var ino = stat()
+        _ = stat(chatStored, &ino)
+
+        // connected: moved (not rewritten) into the section and registered
         Thread.sleep(forTimeInterval: 1.1)
-        // a fresh start looks at the disk
-        let again = Launchers(root: l.root, helperBinary: l.helperBinary, version: "1.2.3", fallbackIcon: nil, register: false)
-        again.apply(phones)
-        let after = try FileManager.default.attributesOfItem(atPath: Paths.join(chat, "Contents", "Info.plist"))[.modificationDate] as? Date
-        #expect(before == after)
+        l.apply(phones(true))
+        let chat = Paths.join(section, "Chat.app")
+        #expect(LauncherFixture.ls(section) == [".kite-phone", "Icon\r", "Phone screen.app", "Chat.app", "Maps.app"])
+        #expect(LauncherFixture.ls(store) == [".dock-folder"])
+        #expect(try FileManager.default.attributesOfItem(atPath: Paths.join(chat, "Contents", "Info.plist"))[.modificationDate] as? Date == written)
+        var moved = stat()
+        #expect(stat(chat, &moved) == 0 && moved.st_ino == ino.st_ino)
+        #expect(Set(shell.registered) == Set(["Phone screen.app", "Chat.app", "Maps.app"].map { Paths.join(section, $0) }))
+        #expect(shell.dock == [section] && shell.restarts == 1)        // not added again
+
+        // a fresh start (the app restarted) with nothing changed: nothing touched
+        let again = LauncherFixture.launchers(dir, shell: shell, helper: l.helperBinary)
+        let before = shell.registered.count
+        again.apply(phones(true))
+        #expect(shell.registered.count == before && shell.unregistered.isEmpty)
 
         // a new helper program (the app was rebuilt): linked again, the bundle kept
         let newer = Paths.join(dir, "newer")
         try FileManager.default.createDirectory(atPath: newer, withIntermediateDirectories: true)
-        let rebuilt = Launchers(root: l.root, helperBinary: LauncherFixture.helper(newer), version: "1.2.3", fallbackIcon: nil, register: false)
-        rebuilt.apply(phones)
-        #expect(stat(exe, &a) == 0 && stat(rebuilt.helperBinary, &b) == 0 && a.st_ino == b.st_ino)
-        #expect(Launchers.sameProgram(exe, rebuilt.helperBinary))
+        let rebuilt = LauncherFixture.launchers(dir, shell: shell, helper: LauncherFixture.helper(newer))
+        rebuilt.apply(phones(true))
+        #expect(Launchers.sameProgram(Paths.join(chat, "Contents", "MacOS", "KitePhoneWindow"), rebuilt.helperBinary))
 
-        // an app gone, the phone renamed: the old folder goes with its bundles
-        phones = [LauncherPhone(id: "p1", name: "My Pixel", apps: [phones[0].apps[0]])]
-        rebuilt.apply(phones)
-        #expect(!Files.exists(folder))
-        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: Paths.join(l.root, "Apps on My Pixel")))
-                == [".kite-phone", "Phone screen.app", "Chat.app"])
+        // away again: unregistered and back in the store; the section stays (the Dock points at it)
+        shell.running = ["org.kiteos.Phone.app.p1.com.a"]
+        rebuilt.apply(phones(false))
+        #expect(LauncherFixture.ls(section) == [".kite-phone", "Icon\r"])
+        #expect(LauncherFixture.ls(store) == [".dock-folder", "Phone screen.app", "Chat.app", "Maps.app"])
+        #expect(Set(shell.unregistered) == Set(["Phone screen.app", "Chat.app", "Maps.app"].map { Paths.join(section, $0) }))
 
-        // something of the person's own in the root is never touched
+        // the person took the Dock folder out: never put back
+        shell.dock = []
+        rebuilt.apply(phones(true, maps: false))
+        #expect(shell.dock.isEmpty && LauncherFixture.ls(section).contains("Chat.app") && !LauncherFixture.ls(section).contains("Maps.app"))
+        #expect(!LauncherFixture.ls(store).contains("Maps.app"))
+
+        // renamed: the bundles move to the new section, the old one goes, the Dock folder (if kept) follows
+        shell.dock = [section]
+        rebuilt.apply(phones(true, name: "My Pixel", maps: false))
+        let renamed = Paths.join(l.root, "Apps on My Pixel")
+        #expect(!Files.exists(section))
+        #expect(LauncherFixture.ls(renamed) == [".kite-phone", "Icon\r", "Phone screen.app", "Chat.app"])
+        #expect(shell.dock == [renamed])
+        #expect((try? String(contentsOfFile: Paths.join(store, ".dock-folder"), encoding: .utf8)) == renamed + "\n")
+
+        // something of the person's own in the root is never touched; forgotten: all of ours goes, the Dock too
         let mine = Paths.join(l.root, "Apps on Mine")
         try FileManager.default.createDirectory(atPath: mine, withIntermediateDirectories: true)
-        // forgotten: all of ours go
+        let restarts = shell.restarts
         rebuilt.apply([])
-        #expect(!Files.exists(Paths.join(l.root, "Apps on My Pixel")))
+        #expect(!Files.exists(renamed) && !Files.exists(store))
         #expect(Files.isDir(mine))
+        #expect(shell.dock.isEmpty && shell.restarts == restarts + 1)
+        #expect(shell.unregistered.contains(Paths.join(renamed, "Chat.app")))
+    }
+
+    @Test func theFirstVersionsFoldersAreTakenAway() throws {
+        let dir = Temp.dir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let shell = FakeShell()
+        let l = LauncherFixture.launchers(dir, shell: shell)
+        // what 69fb5c2 left in ~/Applications (marked), and a folder of the person's own of the same kind of name
+        let legacy = Paths.join(dir, "Applications")
+        let old = Launchers(root: legacy, helperBinary: l.helperBinary, version: "1.0.0", fallbackIcon: nil, shell: FakeShell(),
+                            legacyRoot: nil)
+        let phones = [LauncherPhone(id: "p1", name: "Pixel", connected: true, apps: [])]
+        _ = old.prepare(phones[0], "Apps on Pixel")
+        old.execute(Launchers.changes(desired: Launchers.plan(phones), installed: [], version: "1.0.0"))
+        let mine = Paths.join(legacy, "Apps on Mine")
+        try FileManager.default.createDirectory(atPath: mine, withIntermediateDirectories: true)
+        #expect(Files.exists(Paths.join(legacy, "Apps on Pixel", "Phone screen.app")))
+        l.apply(phones)
+        #expect(!Files.exists(Paths.join(legacy, "Apps on Pixel")))
+        #expect(Files.isDir(mine))
+        #expect(shell.unregistered == [Paths.join(legacy, "Apps on Pixel", "Phone screen.app")])
+        #expect(Files.exists(Paths.join(l.root, "Apps on Pixel", "Phone screen.app")))
     }
 
     @Test func ensureMakesOneAndRemoveAllTakesAll() async throws {
         let dir = Temp.dir()
         defer { try? FileManager.default.removeItem(atPath: dir) }
-        let l = LauncherFixture.launchers(dir)
-        let phones = [LauncherPhone(id: "p1", name: "Pixel", apps: [LauncherApp(package: "com.a", label: "Chat", iconPng: "", iconStamp: "")])]
+        let shell = FakeShell()
+        let l = LauncherFixture.launchers(dir, shell: shell)
+        let phones = [LauncherPhone(id: "p1", name: "Pixel", connected: true,
+                                    apps: [LauncherApp(package: "com.a", label: "Chat", iconPng: "", iconStamp: "")])]
         let fallback = LauncherApp(package: "com.new", label: "New", iconPng: "", iconStamp: "")
-        #expect(l.ensureNow(phones, phoneId: "p1", package: "com.a", fallback: fallback) == Paths.join(l.root, "Apps on Pixel", "Chat.app"))
+        let section = Paths.join(l.root, "Apps on Pixel")
+        #expect(l.ensureNow(phones, phoneId: "p1", package: "com.a", fallback: fallback) == Paths.join(section, "Chat.app"))
+        #expect(shell.registered == [Paths.join(section, "Chat.app")] && shell.dock == [section])
         // an app the list does not have yet
-        #expect(l.ensureNow(phones, phoneId: "p1", package: "com.new", fallback: fallback) == Paths.join(l.root, "Apps on Pixel", "New.app"))
+        #expect(l.ensureNow(phones, phoneId: "p1", package: "com.new", fallback: fallback) == Paths.join(section, "New.app"))
         #expect(l.ensureNow(phones, phoneId: "p9", package: "com.a", fallback: fallback) == nil)
         #expect(l.scan().count == 2)
         await l.removeAll()
-        #expect(l.scan().isEmpty && !Files.exists(Paths.join(l.root, "Apps on Pixel")))
+        #expect(l.scan().isEmpty && !Files.exists(section) && !Files.exists(Paths.join(l.root, "Phone apps.noindex")))
+        #expect(shell.dock.isEmpty && shell.restarts == 2)
         // and nothing is made again
         let made = await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
             l.ensure(phones: { phones }, phoneId: "p1", package: "com.a", fallback: fallback) { c.resume(returning: $0) }
@@ -396,8 +544,10 @@ final class FakeHelper: @unchecked Sendable {
     @Test func aHelperThatQuitsBeforeThePictureEndsTheStream() async throws {
         let (r, remote, server, _) = rig()
         defer { server.stop() }
-        remote.startHelper = { _, _ in }
+        var first = 0
+        remote.startHelper = { _, _ in first += 1 }
         try await r.agent.launchApp(phoneId: "aq1serial", package: "com.x")
+        await until { first == 1 }
         let helper = try #require(FakeHelper(r.places.socketPath))
         let open = await Task.detached { () -> FrameWire.Command? in
             _ = helper.hello("phone.aq1serial.com.x", "aq1serial", "com.x")

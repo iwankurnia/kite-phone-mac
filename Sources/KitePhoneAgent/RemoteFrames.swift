@@ -97,10 +97,12 @@ public final class RemoteFrames: AppFrames {
         let package = r.package ?? Streaming.screen
         Log.write("window", "\(r.appId): starting its window app")
         frame.startHelloTimer()
+        let token = frame.newLaunch()
         let fallback = LauncherApp(package: package, label: package == Streaming.screen ? Launchers.screenLabel : r.title,
                                    iconPng: r.iconPng, iconStamp: "")
         launchers.ensure(phones: agent.launcherSnapshot(), phoneId: r.phoneId, package: package, fallback: fallback) { [weak self, weak frame] path in
-            guard let self, let frame, frame.waitingForHelper else { return }
+            // (a helper that said hello meanwhile, or a newer launch, has this one's place)
+            guard let self, let frame, frame.waitingForHelper, frame.launchToken == token else { return }
             guard let path else {
                 frame.helperFailed("The window app could not be made.")
                 return
@@ -213,6 +215,12 @@ final class RemoteFrame: AppFrame {
     private var closed = false
     private var started = false
     private var helloTimer: Timer?
+    private(set) var launchToken = 0
+
+    func newLaunch() -> Int {
+        launchToken += 1
+        return launchToken
+    }
 
     var onStarted: (@MainActor () -> Void)?
     var onFps: (@MainActor (Int) -> Void)?
@@ -291,6 +299,7 @@ final class RemoteFrame: AppFrame {
 
     func attach(_ channel: FrameChannel) {
         helloTimer?.invalidate(); helloTimer = nil
+        launchToken += 1                         // a launch still on its way is not wanted now
         self.channel = channel
         channel.frame = self
         Log.write("window", "\(appId): window app connected")

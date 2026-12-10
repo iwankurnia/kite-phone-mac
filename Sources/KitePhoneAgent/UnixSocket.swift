@@ -55,18 +55,18 @@ enum UnixSocket {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         if fd < 0 { return nil }
         noSigPipe(fd)
-        let old = umask(0o177)          // the file is made 0600: only this user may connect
+        // Made 0600 straight after bind, before listening: only this user may connect. (Not with umask(): that is
+        // the whole process's, and files made on other threads meanwhile came out 0600 too, folders unusable.) The
+        // folder is this user's alone (0700) besides.
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
             }
         }
-        umask(old)
-        guard bound, Darwin.listen(fd, 8) == 0 else {
+        guard bound, chmod(path, 0o600) == 0, Darwin.listen(fd, 8) == 0 else {
             close(fd)
             return nil
         }
-        chmod(path, 0o600)
         return fd
     }
 

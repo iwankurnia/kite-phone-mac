@@ -163,8 +163,8 @@ public final class Agent: PhoneAgent {
     }
 
     // ------------------------------------------------------------------ the phone's apps on the Mac
-    /// The window apps in ~/Applications/Apps on <phone> (Launchers): they follow the paired phones and their app
-    /// lists from now on. Set once by the composition root; nil (tests, no helper program) = none.
+    /// The window apps in Apps on <phone> (Launchers): they follow the paired phones, their connections and their
+    /// app lists from now on. Set once by the composition root; nil (tests, no helper program) = none.
     public var launchers: Launchers? {
         didSet {
             guard launchers != nil, oldValue == nil else { return }
@@ -180,11 +180,12 @@ public final class Agent: PhoneAgent {
 
     /// Reads the paired phones and their app lists (off the main thread: the registry is shared).
     nonisolated func launcherSnapshot() -> @Sendable () -> [LauncherPhone] {
-        let reg = self.reg, places = self.places
-        return { Agent.launcherPhones(reg, places) }
+        let reg = self.reg, places = self.places, live = self.liveBox
+        return { Agent.launcherPhones(reg, places, live.value) }
     }
 
-    nonisolated static func launcherPhones(_ reg: Registry, _ places: Places) -> [LauncherPhone] {
+    /// KiteOS: a phone's launchers exist only while it is connected (state "device").
+    nonisolated static func launcherPhones(_ reg: Registry, _ places: Places, _ live: [String: Live]) -> [LauncherPhone] {
         reg.all.map { phone in
             let apps = reg.apps(phone.id).map { a -> LauncherApp in
                 let icon = places.iconFile(phone.id, a.package)
@@ -194,7 +195,7 @@ public final class Agent: PhoneAgent {
                 if has { stamp = a.iconHash.isEmpty ? "\(st.st_size)-\(st.st_mtimespec.tv_sec)" : a.iconHash }
                 return LauncherApp(package: a.package, label: a.label, iconPng: has ? icon : "", iconStamp: stamp)
             }
-            return LauncherPhone(id: phone.id, name: phone.rec.name, apps: apps)
+            return LauncherPhone(id: phone.id, name: phone.rec.name, connected: live[phone.id]?.state == "device", apps: apps)
         }
     }
 

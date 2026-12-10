@@ -37,14 +37,19 @@ ported **all of it**. This repo ports all of it to macOS as one app, `KitePhone.
   no global key hooks. **Phone sound** stays a headless `scrcpy --no-video --no-window --no-control` run by the
   agent, as KiteOS and Windows do.
 - **Every phone app is a Mac app of its own** (the owner's choice, 2026-12-11, replacing "inside the app only"):
-  `~/Applications/Apps on <phone>/<App>.app`, one small window app per phone app plus "Phone screen"
-  (KiteOS's "Apps on <phone>" Start section, Windows' Start shortcuts), in Launchpad and Spotlight and keepable
-  in the Dock. Each runs `KitePhone.app/Contents/Helpers/KitePhoneWindow` (hard-linked, never signed itself) and
-  shows its window there, so it has its own Dock icon, name and ⌘-Tab entry; the agent stays in the resident app
-  and drives the window over the socket (`Sources/KitePhoneCore/FrameWire.swift`, `KitePhoneAgent/Launchers.swift`,
-  `RemoteFrames.swift`). Written when the app list or the phone's name changes, kept while the phone is paired,
-  removed when an app goes, the phone is forgotten, and by "Remove from this Mac". `KITE_PHONE_LAUNCHERS`
-  moves the folder (tests, trials).
+  one small window app per phone app plus "Phone screen" (KiteOS's "Apps on <phone>" Start section, Windows'
+  Start shortcuts). Each runs `KitePhone.app/Contents/Helpers/KitePhoneWindow` (hard-linked, never signed itself)
+  and shows its window there, so it has its own Dock icon, name and ⌘-Tab entry; the agent stays in the resident
+  app and drives the window over the socket (`Sources/KitePhoneCore/FrameWire.swift`,
+  `KitePhoneAgent/Launchers.swift`, `LauncherShell.swift`, `RemoteFrames.swift`). They live under `Paths.home`
+  (`KITE_PHONE_LAUNCHERS` overrides it), **not** in ~/Applications (macOS 27's Apps view mixes that with the Mac's
+  apps): `Apps on <phone>/` holds them only while the phone is connected (registered with LaunchServices, so
+  Spotlight finds them), `Phone apps.noindex/<phone id>/` while it is away (unregistered, out of Spotlight). A
+  connection only moves them (rename); they are rewritten only when a label, an icon or the version changed. The
+  phone's section is put on the Dock's right side once, as a folder with KiteOS Phone's icon (persistent-others,
+  then the Dock restarts), never again once the person takes it out (`.dock-folder` in the store records it).
+  Forgetting the phone and "Remove from this Mac" take everything away, the Dock folder too. The first version's
+  `~/Applications/Apps on <phone>` folders (marked `.kite-phone`) are removed at start.
 - **adb**: the bundled adb with its own server on port **5039** (`ANDROID_ADB_SERVER_PORT`), as KiteOS and
   Windows. Data in `~/Library/Application Support/KitePhone` (`Paths.home`), cache in `~/Library/Caches/KitePhone`,
   log `~/Library/Logs/KitePhone.log`. The app may write only those, the login item (SMAppService), and
