@@ -364,9 +364,26 @@ struct AppsGrid: View {
                 Spacer()
             }
             if model.apps.count > 10 {
-                TextField("Search", text: $model.search)
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.small)
+                // a full-size search field like Spotlight's: the small bordered one looked cramped (owner, 2026-12-11)
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    TextField("Search apps", text: $model.search)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14))
+                    if !model.search.isEmpty {
+                        Button { model.search = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Clear")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.07)))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.10)))
             }
             // Opens at the top. Without the reader the grid came up part-way scrolled (it kept its distance from the
             // bottom while the list grew), so the first row showed only its names (owner, 2026-12-11).
