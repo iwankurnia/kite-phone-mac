@@ -1,11 +1,12 @@
 // The phone window's title bar and splash, as KiteOS's kite-decor and kite-phone-splash draw them and the
 // Windows edition's Win/AppFrames.cs ports them, in the Mac's look:
 //
-//   title bar: [● ● ●] [Back] [icon] Title ............................ [Fit] [Full screen]
+//   title bar: [● ● ●] [Back] [icon] Title ...................... [Keys] [Fit] [Full screen]
 //     The Mac's own close, minimise and zoom sit where they always are, at the left; Back follows them
 //     (kite-decor: Back at the bar's left edge), then the app's icon (16 pt) and its name. At the right the
 //     fit switch (not on the phone's own screen), then full screen (kite-decor: "a phone window's full screen
-//     comes left of minimise, its fit switch last" — the Mac keeps minimise at the left).
+//     comes left of minimise, its fit switch last" — the Mac keeps minimise at the left). Keys (a keyboard, filled
+//     while mapped keys are on) opens a small menu: Mapped Keys ⌃⌘K, Edit Keys… (KeyEditorView).
 //   splash: the app's icon (96 pt, or the generic phone), its name and a spinner until the first picture;
 //     after LONGEST_S (20 s) without one, "Could not open <name>." and a Close button.
 import AppKit
@@ -15,6 +16,7 @@ final class TitleBarView: NSView {
     let back = TitleBarView.button(symbol: "arrow.left", fallback: "‹", tip: "Back")
     let fit = TitleBarView.button(symbol: "iphone", fallback: "▯", tip: "Phone size")
     let full = TitleBarView.button(symbol: "arrow.up.left.and.arrow.down.right", fallback: "⤢", tip: "Full screen")
+    let keys = TitleBarView.button(symbol: "keyboard", fallback: "⌨", tip: "Keys")
     let icon = NSImageView()
     let title = NSTextField(labelWithString: "")
     /// Room left for the traffic lights (measured from the window's own buttons).
@@ -29,7 +31,7 @@ final class TitleBarView: NSView {
         title.lineBreakMode = .byTruncatingTail
         title.cell?.truncatesLastVisibleLine = true
         title.textColor = .labelColor
-        for v in [back, icon, title, fit, full] as [NSView] { addSubview(v) }
+        for v in [back, icon, title, keys, fit, full] as [NSView] { addSubview(v) }
         setAccessibilityRole(.toolbar)
     }
 
@@ -78,11 +80,24 @@ final class TitleBarView: NSView {
         b.setAccessibilityLabel(tip)
     }
 
+    private var active = true
+    /// Mapped keys on: the keyboard button filled, in the accent colour.
+    var keysOn = false { didSet { showKeys() } }
+
     /// Active window: full-strength text; inactive: the quieter colour (kite-decor / Windows OnActive).
     func setActive(_ active: Bool) {
+        self.active = active
         title.textColor = active ? .labelColor : .tertiaryLabelColor
         for b in [back, fit, full] { b.contentTintColor = active ? .secondaryLabelColor : .tertiaryLabelColor }
         icon.alphaValue = active ? 1 : 0.6
+        showKeys()
+    }
+
+    private func showKeys() {
+        let tip = keysOn ? "Keys: mapped keys are on" : "Keys: mapped keys are off"
+        setSymbol(keys, symbol: keysOn ? "keyboard.fill" : "keyboard", tip: tip)
+        keys.contentTintColor = keysOn ? (active ? .controlAccentColor : .tertiaryLabelColor)
+            : (active ? .secondaryLabelColor : .tertiaryLabelColor)
     }
 
     override func layout() {
@@ -101,6 +116,8 @@ final class TitleBarView: NSView {
             fit.frame = CGRect(x: right - bw, y: (h - bh) / 2, width: bw, height: bh)
             right -= bw + 2
         }
+        keys.frame = CGRect(x: right - bw, y: (h - bh) / 2, width: bw, height: bh)
+        right -= bw + 2
         let th = title.intrinsicContentSize.height
         title.frame = CGRect(x: x, y: (h - th) / 2, width: max(0, right - 6 - x), height: th)
     }

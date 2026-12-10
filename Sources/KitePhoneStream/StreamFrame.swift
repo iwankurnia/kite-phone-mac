@@ -10,6 +10,9 @@
 //   keys             INJECT_KEYCODE with the meta state, every key (PhoneKeymap decides the exceptions:
 //                    ↑/↓ one wheel step, ⌥↑/⌥↓ the arrows, ⌘[ Back, ⌘C/⌘X/⌘A the phone's Ctrl+C/X/A, ⌘V the Mac's text pasted
 //                    (SET_CLIPBOARD paste=true, scrcpy's MOD+v), other ⌘ keys the Mac's own, ⌘W closes)
+//   mapped keys      first, while on (Keymap, KeyPlanner, TouchPlayer): a mapped key without ⌘/⌃/⌥ plays its
+//                    touches and goes no further; ⌃⌘K switches them on and off; the title bar's keyboard button
+//                    has the switch and Edit Keys… (KeyEditorView over the picture)
 import AppKit
 import AVFoundation
 import KitePhoneCore
@@ -49,6 +52,22 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     private var consumedKeys: Set<UInt16> = []          // handled at key-down (⌘ shortcuts, Back): no key-up
     private var wheelKey: UInt16?
     private var wheelTimer: Timer?
+    private var axisLock = ScrollAxisLock()
+
+    // mapped keys
+    private var planner = KeyPlanner()
+    private lazy var player: TouchPlayer = {
+        let p = TouchPlayer(send: { [weak self] msg in
+            guard let self, self.started, !self.closed else { return }
+            self.session?.send(msg)
+        }, frameSize: { [weak self] in self?.session?.frameSize ?? (0, 0) })
+        p.onMacroFinished = { [weak self] i in self?.planner.macroFinished(i) }
+        return p
+    }()
+    private var editor: KeyEditorView?
+    private let note = KeyNoteView()
+    /// The keymap's name: the app's package, or the phone's own screen.
+    private var keysKey: String { request.package ?? KeymapStore.screenKey }
 
     var appId: String { request.appId }
     var isOpen: Bool { !closed }
@@ -81,17 +100,20 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         root.addSubview(picture)
         root.addSubview(splash)
         root.addSubview(bar)
+        root.addSubview(note)
         picture.input = self
 
         bar.back.target = self; bar.back.action = #selector(backPressed)
         bar.fit.target = self; bar.fit.action = #selector(fitPressed)
         bar.full.target = self; bar.full.action = #selector(fullPressed)
+        bar.keys.target = self; bar.keys.action = #selector(keysPressed)
         splash.close.target = self; splash.close.action = #selector(closeByUser)
         applyTitle()
         bar.showsFit = request.showFit
         showFit()
         measureBar()
         place(on: screen)
+        loadKeys()
         window.makeFirstResponder(picture)
         Log.write("stream", "\(request.appId): window \(request.windowWidth)x\(request.windowHeight) pt" +
                   "\(request.flex ? ", follows the window" : ", phone size")")
@@ -174,6 +196,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     func restart(_ request: StreamRequest) {
         guard !closed else { return }
         Log.write("stream", "\(request.appId): restarting")
+        if let editor { closeEditor(editor.keymap) }
         releaseInput()
         session?.stop()
         session = nil
@@ -184,6 +207,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         showFit()
         let minW = request.flex ? Self.minFollowWidth : Self.minPhoneWidth
         window.contentMinSize = NSSize(width: minW, height: barHeight + 160)
+        loadKeys()
         startSession()
     }
 
@@ -201,7 +225,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         splashTimer = nil
         splash.stop()
         splash.isHidden = true
-        window.makeFirstResponder(picture)
+        focusInput()
         // a resize made while connecting reaches the display now
         if request.flex { scheduleResize(delay: 0) }
         onStarted?()
@@ -230,6 +254,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     private func frameSizeChanged(_ w: Int, _ h: Int) {
         guard !closed else { return }
         frameW = w; frameH = h
+        editor?.frameSize = CGSize(width: w, height: h)
         // phone-size mode: the window takes the picture's shape (exactly, and turned round on a rotation),
         // keeping its width (its height when turned) and its top-left corner
         if !request.flex && !fullScreen && !window.inLiveResize && w > 0 && h > 0 {
@@ -291,6 +316,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
 
     func windowWillClose(_ notification: Notification) {
         guard !closed else { return }
+        if let editor { closeEditor(editor.keymap) }
         closed = true
         releaseInput()
         splashTimer?.invalidate(); splashTimer = nil
@@ -303,7 +329,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
 
     func windowDidBecomeKey(_ notification: Notification) {
         bar.setActive(true)
-        window.makeFirstResponder(picture)
+        focusInput()
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -343,7 +369,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     func windowDidExitFullScreen(_ notification: Notification) {
         fullScreen = false
         root.barHidden = false
-        window.makeFirstResponder(picture)
+        focusInput()
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -428,8 +454,11 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         // a little momentum: the Mac's glide after the fingers leave the trackpad at a fraction of its strength
         // (all of it ran on; none felt abrupt; owner, 2026-12-11)
         let k: CGFloat = event.momentumPhase.isEmpty ? 1 : Geometry.momentumShare
-        let (h, v) = Geometry.scrollAmount(deltaX: event.scrollingDeltaX * k, deltaY: event.scrollingDeltaY * k,
-                                           precise: event.hasPreciseScrollingDeltas)
+        // one direction a gesture: vertical or horizontal, never both (owner, 2026-12-11)
+        let began = event.phase.contains(.began) || event.phase.contains(.mayBegin)
+        let locked = axisLock.filter(dx: event.scrollingDeltaX * k, dy: event.scrollingDeltaY * k, began: began,
+                                     precise: event.hasPreciseScrollingDeltas)
+        let (h, v) = Geometry.scrollAmount(deltaX: locked.dx, deltaY: locked.dy, precise: event.hasPreciseScrollingDeltas)
         guard h != 0 || v != 0 else { return }
         session.send(.injectScroll(position: pos, hScroll: h, vScroll: v, buttons: mouseButtons))
     }
@@ -440,6 +469,15 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
 
     func pictureKeyDown(_ event: NSEvent) -> Bool {
         let f = event.modifierFlags
+        let mapped = planner.keyDown(event.keyCode, command: f.contains(.command), control: f.contains(.control),
+                                     option: f.contains(.option), isRepeat: event.isARepeat, aspect: pictureAspect)
+        if mapped.consumed {
+            if !mapped.steps.isEmpty, let i = planner.keymap.index(of: event.keyCode) {
+                Log.write("keys", "\(keysKey): \(KeyNames.label(event.keyCode)) \(planner.keymap.bindings[i].kind.rawValue)")
+            }
+            player.run(mapped.steps, macro: mapped.macro)
+            return true
+        }
         let decision = PhoneKeymap.decide(keyCode: event.keyCode, command: f.contains(.command), option: f.contains(.option),
                                           control: f.contains(.control), shift: f.contains(.shift),
                                           characters: event.charactersIgnoringModifiers ?? "")
@@ -472,6 +510,8 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     }
 
     func pictureKeyUp(_ event: NSEvent) {
+        let mapped = planner.keyUp(event.keyCode, aspect: pictureAspect)
+        if mapped.consumed { player.run(mapped.steps); return }
         if consumedKeys.remove(event.keyCode) != nil { return }
         if wheelKey == event.keyCode { stopWheel(); return }
         sendKey(event, down: false)
@@ -494,6 +534,8 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         if event.keyCode == 0x0D && f == .command { window.performClose(nil); return true }
         // ⌃⌘F full screen
         if event.keyCode == 0x03 && f == [.command, .control] { window.toggleFullScreen(nil); return true }
+        // ⌃⌘K mapped keys on / off
+        if event.keyCode == 0x28 && f == [.command, .control] { if !event.isARepeat { toggleKeys() }; return true }
         // keys without ⌘ (Control combos, function keys) come to keyDown next
         guard f.contains(.command) else { return false }
         let decision = PhoneKeymap.decide(keyCode: event.keyCode, command: f.contains(.command), option: f.contains(.option),
@@ -588,6 +630,8 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     /// Keys and the button let go when the window loses the keys, so nothing stays held on the phone.
     private func releaseInput() {
         stopWheel()
+        player.releaseAll()
+        planner.releaseAll()
         if let session, started {
             for (_, key) in heldKeys {
                 session.send(.injectKeycode(action: .up, keycode: key, repeatCount: 0, metaState: 0))
@@ -607,12 +651,115 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     }
 }
 
+// ---------------------------------------------------------------- mapped keys
+
+extension StreamFrame {
+    /// The picture's width / height (a joystick's circle stays round).
+    fileprivate var pictureAspect: Double {
+        let size: (width: Int, height: Int) = session?.frameSize ?? (0, 0)
+        if size.width > 0, size.height > 0 { return Double(size.width) / Double(size.height) }
+        let b = picture.bounds.size
+        return b.height > 0 ? Double(b.width / b.height) : 1
+    }
+
+    /// The picture takes the keys, or the editor while it is open.
+    fileprivate func focusInput() {
+        window.makeFirstResponder(editor ?? picture)
+    }
+
+    /// The app's keymap: its file, its preset (copied into its file), or none.
+    fileprivate func loadKeys() {
+        let map = KeymapStore.load(keysKey)
+        player.releaseAll()
+        planner.setKeymap(map)
+        bar.keysOn = planner.active
+        Log.write("keys", "\(keysKey): \(map.bindings.count) mapped, \(map.enabled ? "on" : "off")" +
+                  (map.preset.map { " (preset \($0))" } ?? ""))
+    }
+
+    fileprivate func saveKeys(_ map: Keymap) {
+        do { try KeymapStore.save(map, keysKey) } catch {
+            Log.write("keys", "\(keysKey): could not save the keys: \(error.localizedDescription)")
+        }
+    }
+
+    /// The keyboard button: a small menu with the switch (⌃⌘K) and the editor.
+    @objc fileprivate func keysPressed() {
+        let menu = NSMenu()
+        if planner.keymap.bindings.isEmpty {
+            let none = NSMenuItem(title: "No keys mapped in this app", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        let on = NSMenuItem(title: "Mapped Keys", action: #selector(toggleKeysItem), keyEquivalent: "k")
+        on.keyEquivalentModifierMask = [.control, .command]
+        on.target = self
+        on.state = planner.keymap.enabled ? .on : .off
+        menu.addItem(on)
+        let edit = NSMenuItem(title: "Edit Keys…", action: #selector(editKeysItem), keyEquivalent: "")
+        edit.target = self
+        edit.isEnabled = editor == nil
+        menu.addItem(edit)
+        menu.autoenablesItems = false
+        let b = bar.keys
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: b.isFlipped ? b.bounds.height + 4 : -4), in: b)
+    }
+
+    @objc fileprivate func toggleKeysItem() { toggleKeys() }
+    @objc fileprivate func editKeysItem() { openEditor() }
+
+    /// ⌃⌘K: mapped keys on or off for this app (remembered in its keymap).
+    fileprivate func toggleKeys() {
+        guard editor == nil else { return }
+        var map = planner.keymap
+        map.enabled.toggle()
+        player.releaseAll()
+        planner.setKeymap(map)
+        saveKeys(map)
+        bar.keysOn = planner.active
+        let text = !map.enabled ? "Keys off" : map.bindings.isEmpty ? "Keys on: none mapped yet (Edit Keys…)" : "Keys on"
+        note.show(text, in: picture.frame)
+        Log.write("keys", "\(keysKey): \(map.enabled ? "on" : "off")")
+    }
+
+    fileprivate func openEditor() {
+        guard editor == nil, !closed else { return }
+        player.releaseAll()
+        planner.releaseAll()
+        let size: (width: Int, height: Int) = session?.frameSize ?? (0, 0)
+        let ed = KeyEditorView(keymap: planner.keymap, frameSize: CGSize(width: size.width, height: size.height),
+                               preset: KeymapPresets.preset(for: keysKey))
+        ed.onDone = { [weak self] map in self?.closeEditor(map) }
+        editor = ed
+        root.editor = ed
+        root.addSubview(ed, positioned: .above, relativeTo: splash)
+        root.needsLayout = true
+        window.makeFirstResponder(ed)
+        Log.write("keys", "\(keysKey): editing")
+    }
+
+    /// Leaves the editor and saves what it made.
+    fileprivate func closeEditor(_ map: Keymap) {
+        guard let ed = editor else { return }
+        editor = nil
+        root.editor = nil
+        ed.onDone = nil
+        ed.removeFromSuperview()
+        planner.setKeymap(map)
+        saveKeys(map)
+        bar.keysOn = planner.active
+        if !closed { window.makeFirstResponder(picture) }
+        Log.write("keys", "\(keysKey): saved \(map.bindings.count) mapped, \(map.enabled ? "on" : "off")")
+    }
+}
+
 /// The window's content: the bar at the top (the Mac's title bar band), the picture and splash below it.
 @MainActor
 final class FrameRootView: NSView {
     weak var bar: TitleBarView?
     weak var picture: PictureView?
     weak var splash: SplashView?
+    weak var editor: NSView?
     var barHeight: CGFloat = 28 { didSet { needsLayout = true } }
     var barHidden = false { didSet { bar?.isHidden = barHidden; needsLayout = true } }
 
@@ -625,6 +772,7 @@ final class FrameRootView: NSView {
         let area = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
         picture?.frame = area
         splash?.frame = area
+        editor?.frame = area
     }
 }
 

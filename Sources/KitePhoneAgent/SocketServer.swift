@@ -221,6 +221,11 @@ public final class SocketServer {
           ⌘C ⌘V ⌘X ⌘A  the phone's own copy, paste, cut and select all
         Other ⌘ shortcuts are the Mac's.
 
+        Mapped keys (per app; the title bar's keyboard button has Edit Keys… and the switch):
+          ⌃⌘K        mapped keys on or off (remembered per app)
+          a mapped key (without ⌘, ⌃ or ⌥) plays its tap, swipe, hold, joystick or macro instead
+          TikTok, Instagram, YouTube: ↓ next video, ↑ previous, Space play/pause, ← / → double tap left / right
+
         """
 
     private func call(_ method: String, _ a: [JSONValue]) async throws -> (JSONValue, Bool) {

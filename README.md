@@ -12,6 +12,11 @@ Every phone app is a Mac app of its own while the phone is connected, with its o
 Spotlight: they sit in a folder **Apps on <phone>** that KiteOS Phone keeps on the right of the Dock (it is put there
 once; take it out and it stays out). The folder empties while the phone is away and fills again when it comes back.
 
+Keys can be mapped to touches, per app: the keyboard button on a phone window's title bar has **Edit Keys…** (taps,
+double taps, swipes, holds, a W/A/S/D-style joystick and recorded macros, placed on the picture) and the on/off
+switch (also ⌃⌘K). TikTok, Instagram and YouTube start with ↓ / ↑ for the next and previous video, Space for play and
+pause, and ← / → for a double tap at the left or right (YouTube's 10 s seek).
+
 Download `KitePhone-<version>-macos.zip` from the releases, unzip it and move **KiteOS Phone** to Applications.
 It is not notarised: the first time, right-click it and choose **Open**. The user guide is
 [docs/USING.md](docs/USING.md).
