@@ -37,7 +37,7 @@ macOS 14 or later with the Command Line Tools (`xcode-select --install`); Xcode 
 - `Sources/KitePhoneUI/`: the Phone window.
 - `Sources/KitePhone/`: the app itself, which puts the parts together.
 - `Sources/KitePhoneWindow/`: one phone app's window as an app of its own (`Contents/Helpers/KitePhoneWindow`,
-  hard-linked into each `Apps on <phone>/<App>.app`), driven by the app over its socket.
+  cloned into each `Apps on <phone>/<App>.app`), driven by the app over its socket.
 - `Tests/`: `swift test`, ports of KiteOS's and the Windows edition's tests with the same real-phone fixtures.
 - `Demos/`: each part on its own with fakes, no phone needed (`swift run UIDemo`, `MacDemo`, `StreamDemo`).
 - `tools/tools.conf`: the pinned scrcpy and companion releases; `tools/fetch-tools.sh` lays them out.

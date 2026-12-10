@@ -11,9 +11,10 @@
 //     <App label>.app
 //
 //   <App label>.app/Contents/Info.plist              org.kiteos.Phone.app.<phone>.<package>, the label, KitePhone*
-//   <App label>.app/Contents/MacOS/KitePhoneWindow   a hard link to KitePhone.app/Contents/Helpers/KitePhoneWindow
-//                                                    (a copy on another volume; a symbolic link would make
-//                                                    Bundle.main the main app's)
+//   <App label>.app/Contents/MacOS/KitePhoneWindow   an APFS clone of KitePhone.app/Contents/Helpers/KitePhoneWindow
+//                                                    (a copy on another volume; a symbolic link makes
+//                                                    Bundle.main the main app's, and a hard link makes
+//                                                    LaunchServices take all window apps for one)
 //   <App label>.app/Contents/Resources/AppIcon.icns  the app's icon (Icns), or KiteOS Phone's own
 //
 // so every phone app window has its own Dock icon, name and ⌘-Tab entry. A connection or a disconnection only
@@ -609,11 +610,20 @@ public final class Launchers: @unchecked Sendable {
         try? url.setResourceValues(values)
     }
 
-    /// A hard link to the helper (the same program, its own bundle), or a copy on another volume.
+    /// The helper program as a file of the bundle's own: an APFS clone (no extra space), or a copy on another
+    /// volume, with the helper's modification time (sameProgram). Never a hard link: LaunchServices took every
+    /// window app sharing one file for one running app, so with one phone app open, opening a second only brought
+    /// the first forward (owner, 2026-12-11).
     private func placeBinary(_ dest: String) throws {
         unlink(dest)
-        if link(helperBinary, dest) == 0 { return }
-        try FileManager.default.copyItem(atPath: helperBinary, toPath: dest)
+        if clonefile(helperBinary, dest, 0) != 0 {
+            try FileManager.default.copyItem(atPath: helperBinary, toPath: dest)
+        }
+        var st = stat()
+        if stat(helperBinary, &st) == 0 {
+            var times = [timeval(tv_sec: st.st_atimespec.tv_sec, tv_usec: 0), timeval(tv_sec: st.st_mtimespec.tv_sec, tv_usec: 0)]
+            utimes(dest, &times)
+        }
     }
 
     /// True when the bundle's program was not the helper's any more and was put back.
@@ -632,11 +642,11 @@ public final class Launchers: @unchecked Sendable {
         }
     }
 
-    /// The same file (a hard link), or a copy of the same size and time.
+    /// A file of its own (not a hard link of the helper, which earlier builds made) with the helper's size and time.
     static func sameProgram(_ a: String, _ b: String) -> Bool {
         var sa = stat(), sb = stat()
         guard stat(a, &sa) == 0, stat(b, &sb) == 0 else { return false }
-        if sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino { return true }
+        if sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino { return false }
         return sa.st_size == sb.st_size && sa.st_mtimespec.tv_sec == sb.st_mtimespec.tv_sec
     }
 }

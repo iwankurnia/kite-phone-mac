@@ -263,7 +263,8 @@ enum LauncherFixture {
         #expect(info.phoneId == "p1" && info.package == "com.a" && info.label == "Chat" && info.version == "1.2.3" && info.iconStamp == "h1." + Icns.style)
         let exe = Paths.join(chatStored, "Contents", "MacOS", "KitePhoneWindow")
         var a = stat(), b = stat()
-        #expect(stat(exe, &a) == 0 && stat(l.helperBinary, &b) == 0 && a.st_ino == b.st_ino)    // a hard link
+        #expect(stat(exe, &a) == 0 && stat(l.helperBinary, &b) == 0 && a.st_ino != b.st_ino)    // a file of its own (a clone)
+        #expect(Launchers.sameProgram(exe, l.helperBinary))
         #expect(FileManager.default.contents(atPath: Paths.join(chatStored, "Contents", "Resources", "AppIcon.icns"))?.prefix(4) == Data("icns".utf8))
         let plist = Paths.join(chatStored, "Contents", "Info.plist")
         let written = try FileManager.default.attributesOfItem(atPath: plist)[.modificationDate] as? Date

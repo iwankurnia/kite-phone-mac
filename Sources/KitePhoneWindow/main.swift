@@ -1,5 +1,5 @@
 // KitePhoneWindow: one phone app's window as an app of its own, so that it has its own Dock icon, name and ⌘-Tab
-// entry. The same program serves every phone app: Launchers hard-links it into each window app
+// entry. The same program serves every phone app: Launchers clones it (APFS) into each window app
 // (~/Applications/Apps on <phone>/<App>.app), whose Info.plist says which app it is (KitePhoneAppId,
 // KitePhonePhoneId, KitePhonePackage). It shows the very window KiteOS Phone shows (StreamFrames); the agent in the
 // resident app decides everything and drives it over its socket (Core's FrameWire). Started from Launchpad,

@@ -38,7 +38,7 @@ ported **all of it**. This repo ports all of it to macOS as one app, `KitePhone.
   agent, as KiteOS and Windows do.
 - **Every phone app is a Mac app of its own** (the owner's choice, 2026-12-11, replacing "inside the app only"):
   one small window app per phone app plus "Phone screen" (KiteOS's "Apps on <phone>" Start section, Windows'
-  Start shortcuts). Each runs `KitePhone.app/Contents/Helpers/KitePhoneWindow` (hard-linked, never signed itself)
+  Start shortcuts). Each runs `KitePhone.app/Contents/Helpers/KitePhoneWindow` (an APFS clone in each bundle, never a hard link: LaunchServices would take them all for one app; never signed itself)
   and shows its window there, so it has its own Dock icon, name and ⌘-Tab entry; the agent stays in the resident
   app and drives the window over the socket (`Sources/KitePhoneCore/FrameWire.swift`,
   `KitePhoneAgent/Launchers.swift`, `LauncherShell.swift`, `RemoteFrames.swift`). They live under `Paths.home`
