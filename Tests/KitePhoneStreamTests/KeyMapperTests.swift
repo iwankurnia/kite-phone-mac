@@ -73,7 +73,9 @@ import KitePhoneCore
         try KeymapStore.save(map, pkg)
         let again = KeymapStore.load(pkg)
         #expect(again.bindings.isEmpty && !again.enabled)          // the edit, not the preset again
-        #expect(path.hasPrefix(TestHome.path))
+        // never the real data folder (all test targets share one process and its KITE_PHONE_HOME, so the
+        // folder may be another target's temporary one; GitHub's runner showed that)
+        #expect(!path.hasPrefix(NSHomeDirectory() + "/Library/Application Support/KitePhone"))
     }
 
     @Test func storeOtherAppsAndBadNames() throws {

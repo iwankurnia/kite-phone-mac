@@ -133,7 +133,8 @@ private func sent(_ w: ClipboardWatch, at t: Double) -> String? { w.due(now: t) 
     host.onCopied = { got.append($0) }
     host.start()
     pb.copy("over the timer")
-    try await Task.sleep(nanoseconds: 1_200_000_000)
+    // the 0.5 s timer may take longer on a busy machine (GitHub's runner): wait up to 5 s
+    for _ in 0..<50 where got.isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
     host.stop()
     #expect(got == ["over the timer"])
     host.setText("set")
