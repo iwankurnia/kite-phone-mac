@@ -7,3 +7,4 @@ tools/dist/
 *.xcodeproj
 .DS_Store
 .swiftpm/
+.build-release-*/

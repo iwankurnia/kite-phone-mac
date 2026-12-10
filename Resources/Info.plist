@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en-GB</string>
+	<key>CFBundleDisplayName</key>
+	<string>KiteOS Phone</string>
+	<key>CFBundleName</key>
+	<string>KiteOS Phone</string>
+	<key>CFBundleExecutable</key>
+	<string>KitePhone</string>
+	<key>CFBundleIdentifier</key>
+	<string>org.kiteos.Phone</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>KiteOS Phone finds and connects to your Android phone on your Wi-Fi for pairing and wireless debugging. Nothing goes through the internet.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_adb-tls-pairing._tcp</string>
+		<string>_adb-tls-connect._tcp</string>
+		<string>_adb._tcp</string>
+	</array>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT licence. scrcpy (Apache 2.0) and Google's adb are carried inside.</string>
+</dict>
+</plist>

@@ -1,0 +1,50 @@
+#!/bin/bash
+# Builds KiteOS Phone for macOS: tests, the pinned tools (checked by SHA-256), a universal release build,
+# the app bundle out/KitePhone.app (ad-hoc signed) and out/KitePhone-<version>-macos.zip.
+# Usage: ./build.sh [--no-tests] [--arm64-only]
+set -euo pipefail
+cd "$(dirname "$0")"
+tests=1; arches=(arm64 x86_64)
+for a in "$@"; do
+  case "$a" in --no-tests) tests=0 ;; --arm64-only) arches=(arm64) ;; *) echo "unknown option $a" >&2; exit 2 ;; esac
+done
+
+version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+echo "KiteOS Phone $version"
+
+if (( ${#arches[@]} == 2 )); then tools/fetch-tools.sh all; else tools/fetch-tools.sh arm64; fi
+
+if (( tests )); then
+  echo "Testing..."
+  swift test 2>&1 | grep -vE 'ld: warning: search path' | tail -n 5
+fi
+
+bins=()
+for arch in "${arches[@]}"; do
+  echo "Building $arch..."
+  swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path ".build-release-$arch" --product KitePhone \
+    2>&1 | grep -vE 'ld: warning: search path' | tail -n 2
+  bins+=("$(swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path ".build-release-$arch" --show-bin-path)/KitePhone")
+done
+
+app=out/KitePhone.app
+rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/tools"
+lipo -create "${bins[@]}" -output "$app/Contents/MacOS/KitePhone"
+cp Resources/Info.plist "$app/Contents/Info.plist"
+cp Resources/AppIcon.icns "$app/Contents/Resources/"
+
+t="$app/Contents/Resources/tools"
+cp tools/dist/arm64/adb tools/dist/arm64/scrcpy-server tools/dist/arm64/kite-phone-companion.apk "$t/"
+cp tools/dist/arm64/LICENSE "$t/LICENSE-scrcpy"
+scrcpys=(); for arch in "${arches[@]}"; do scrcpys+=("tools/dist/$arch/scrcpy"); done
+lipo -create "${scrcpys[@]}" -output "$t/scrcpy"
+chmod +x "$t/adb" "$t/scrcpy"
+
+codesign --force --sign - "$t/adb" "$t/scrcpy"
+codesign --force --sign - --identifier org.kiteos.Phone "$app"
+codesign --verify --strict "$app"
+
+zip="out/KitePhone-$version-macos.zip"
+rm -f "$zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+echo "Made $app and $zip ($(du -h "$zip" | cut -f1))"

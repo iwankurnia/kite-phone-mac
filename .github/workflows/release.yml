@@ -1,0 +1,42 @@
+# Builds the app on every push and pull request, and publishes it on a version tag (v1.2.3).
+# Release notes come from docs/release-notes/v<version>.md (written before tagging).
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test and build the app (universal)
+        run: ./build.sh
+
+      - name: Keep the zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: KitePhone-macos
+          path: out/KitePhone-*-macos.zip
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag='${{ github.ref_name }}'
+          notes="docs/release-notes/$tag.md"
+          [ -f "$notes" ] || { echo "write $notes before tagging"; exit 1; }
+          title="$(head -n 1 "$notes" | sed 's/^#[[:space:]]*//')"
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          [ "v$version" = "$tag" ] || { echo "Info.plist says $version but the tag is $tag"; exit 1; }
+          gh release create "$tag" out/KitePhone-*-macos.zip --title "$title" --notes-file "$notes"
