@@ -55,7 +55,7 @@ func makeRequest(package: String? = "com.example.app", flex: Bool = true, codec:
 
     @Test func shellCommand() throws {
         let c = try ServerArguments.shellCommand(makeRequest(), scid: 0xff)
-        #expect(Array(c[0..<7]) == ["-s", "R5CT1234ABC", "shell", "CLASSPATH=/data/local/tmp/scrcpy-server.jar",
+        #expect(Array(c[0..<7]) == ["-s", "R5CT1234ABC", "shell", "CLASSPATH=/data/local/tmp/kitephone-000000ff.jar",
                                     "app_process", "/", "com.genymobile.scrcpy.Server"])
         #expect(c[7] == "5.0.1")
         #expect(c[8] == "scid=000000ff")

@@ -1,7 +1,7 @@
 // Our scrcpy client for one window: scrcpy 5.0.1's app/src/server.c run_server + demuxer.c + controller.c
 // + receiver.c, on threads of its own (never the main thread):
 //
-//   1. adb push scrcpy-server (once per run, phone and file)          server.c push_server
+//   1. adb push scrcpy-server (every time: the server deletes itself)  server.c push_server
 //   2. adb forward tcp:<free port> localabstract:scrcpy_<scid>         sc_adb_tunnel_open (tunnel_forward)
 //   3. adb shell CLASSPATH=... app_process / ...Server 5.0.1 k=v ...   execute_server
 //   4. connect video (dummy byte), then control; forward removed       sc_server_connect_to
@@ -137,8 +137,8 @@ final class StreamSession: @unchecked Sendable {
                   "\(r.maxFps) fps, \(r.videoBitRate) b/s, buffer \(r.videoBufferMs) ms, " +
                   (r.package != nil ? "display \(r.displayWidth)x\(r.displayHeight)/\(r.displayDpi)\(r.flex ? " flex" : "")"
                                     : "max size \(r.maxSize)") + ")")
-        guard pushServer() else { return finish() }
         let scid = ServerArguments.randomScid()
+        guard pushServer(scid: scid) else { return finish() }
         let socketName = ServerArguments.socketName(scid)
         guard let port = TCPSocket.freePort() else {
             addLog("ERROR: Could not find a free local port for the tunnel")
@@ -238,29 +238,17 @@ final class StreamSession: @unchecked Sendable {
 
     // ------------------------------------------------------------------ steps
 
-    private static let pushLock = NSLock()
-    nonisolated(unsafe) private static var pushed: [String: String] = [:]
-
-    /// adb push, skipped when this file went to this phone already in this run.
-    private func pushServer() -> Bool {
+    /// adb push, every time (scrcpy server.c push_server): the server deletes its own file as it starts
+    /// (CleanUp.unlinkSelf), so a file pushed for an earlier window is gone by the next one.
+    private func pushServer(scid: UInt32) -> Bool {
         let r = request
-        let fm = FileManager.default
         var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: r.serverPath, isDirectory: &isDir), !isDir.boolValue,
-              let attrs = try? fm.attributesOfItem(atPath: r.serverPath) else {
+        guard FileManager.default.fileExists(atPath: r.serverPath, isDirectory: &isDir), !isDir.boolValue else {
             addLog("ERROR: '\(r.serverPath)' does not exist or is not a regular file")
             return false
         }
-        let size = (attrs[.size] as? NSNumber)?.int64Value ?? -1
-        let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let stamp = "\(r.serverPath)|\(size)|\(mtime)"
-        Self.pushLock.lock()
-        defer { Self.pushLock.unlock() }
-        if Self.pushed[r.serial] == stamp { return true }
         guard !isStopped else { return false }
-        let ok = runHelper(["-s", r.serial, "push", r.serverPath, ServerArguments.devicePath], what: "push the server")
-        if ok { Self.pushed[r.serial] = stamp }
-        return ok
+        return runHelper(["-s", r.serial, "push", r.serverPath, ServerArguments.devicePath(scid: scid)], what: "push the server")
     }
 
     private func openForward(port: UInt16, socketName: String) -> Bool {

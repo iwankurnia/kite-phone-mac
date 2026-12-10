@@ -18,8 +18,10 @@ import Foundation
 import KitePhoneCore
 
 public enum ServerArguments {
-    /// SC_DEVICE_SERVER_PATH
-    public static let devicePath = "/data/local/tmp/scrcpy-server.jar"
+    /// SC_DEVICE_SERVER_PATH, one file per session: the server deletes its own file as it starts
+    /// (CleanUp.unlinkSelf), so windows opening together (and the phone's sound, which the scrcpy binary
+    /// starts from scrcpy-server.jar) must not share one.
+    public static func devicePath(scid: UInt32) -> String { String(format: "/data/local/tmp/kitephone-%08x.jar", scid) }
     /// SC_SOCKET_NAME_PREFIX
     public static let socketPrefix = "scrcpy_"
 
@@ -88,7 +90,7 @@ public enum ServerArguments {
     /// <options>. adb joins the words after "shell" with spaces for the phone's sh, so each is quoted
     /// (KiteOS: shlex.quote).
     public static func shellCommand(_ r: StreamRequest, scid: UInt32) throws -> [String] {
-        let words = ["CLASSPATH=" + devicePath, "app_process", "/", "com.genymobile.scrcpy.Server"]
+        let words = ["CLASSPATH=" + devicePath(scid: scid), "app_process", "/", "com.genymobile.scrcpy.Server"]
             + (try serverOptions(r, scid: scid))
         return ["-s", r.serial, "shell"] + words.map(shellQuote)
     }
