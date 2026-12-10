@@ -39,8 +39,8 @@ public enum Geometry {
     /// already. A trackpad's precise deltas are points: SDL takes ten points as a notch, but Android scrolls a
     /// notch by its vertical scroll factor (64 dp on most phones), so content ran about six times faster than the
     /// fingers ("scroll moves the screen too much", owner, 2026-12-11). With one dp a point (follow mode), a
-    /// point / 64 keeps the page under the fingers; still too fast for the owner, so 96 (2026-12-11).
-    public static let trackpadPointsPerNotch: CGFloat = 96
+    /// point / 64 keeps the page under the fingers. (96 felt too short once the Mac's momentum was dropped.)
+    public static let trackpadPointsPerNotch: CGFloat = 64
 
     public static func scrollAmount(deltaX: CGFloat, deltaY: CGFloat, precise: Bool) -> (h: Float, v: Float) {
         let k: CGFloat = precise ? 1 / trackpadPointsPerNotch : 1
