@@ -8,6 +8,8 @@
 //   KitePhoneMac     Mac integration: menu-bar icon + flyout, notifications, clipboard, power, login item
 //   KitePhoneUI      the Phone window (Phone Link layout, pairing, Apps/Photos/Files/Manage, settings)
 //   KitePhone        the app: composition root (main.swift)
+//   KitePhoneWindow  one phone app's window as an app of its own (its own Dock icon), driven by the app over its
+//                    socket; KitePhone.app/Contents/Helpers/KitePhoneWindow, hard-linked into each window app
 import PackageDescription
 
 let v5: [SwiftSetting] = [.swiftLanguageMode(.v5)]
@@ -15,7 +17,10 @@ let v5: [SwiftSetting] = [.swiftLanguageMode(.v5)]
 let package = Package(
     name: "KitePhone",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "KitePhone", targets: ["KitePhone"])],
+    products: [
+        .executable(name: "KitePhone", targets: ["KitePhone"]),
+        .executable(name: "KitePhoneWindow", targets: ["KitePhoneWindow"]),
+    ],
     targets: [
         .target(name: "KitePhoneCore", swiftSettings: v5),
         .target(name: "KitePhoneAgent", dependencies: ["KitePhoneCore"], swiftSettings: v5),
@@ -24,6 +29,8 @@ let package = Package(
         .target(name: "KitePhoneUI", dependencies: ["KitePhoneCore"], swiftSettings: v5),
         .executableTarget(name: "KitePhone",
                           dependencies: ["KitePhoneCore", "KitePhoneAgent", "KitePhoneStream", "KitePhoneMac", "KitePhoneUI"],
+                          swiftSettings: v5),
+        .executableTarget(name: "KitePhoneWindow", dependencies: ["KitePhoneCore", "KitePhoneStream"],
                           swiftSettings: v5),
         // Demos: each part runs on its own with fakes (swift run <Part>Demo), no phone needed.
         .executableTarget(name: "UIDemo", dependencies: ["KitePhoneUI", "KitePhoneCore"], path: "Demos/UIDemo",

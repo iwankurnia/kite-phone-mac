@@ -90,12 +90,18 @@ public final class SocketServer {
     }
 
     private nonisolated func serve(_ conn: Int32) {
+        var handedToFrame = false
         defer {
             connections.with { _ = $0.remove(conn) }
-            close(conn)
+            if !handedToFrame { close(conn) }
         }
         let reader = LineReader(conn)
         while !stopped.value, let line = reader.next() {
+            if let hello = SocketServer.frameHello(line) {
+                handedToFrame = true
+                serveFrame(conn, reader, hello)
+                return
+            }
             let answer = Locked<(reply: String, quit: Bool)>(("", false))
             let done = DispatchSemaphore(value: 0)
             Task { @MainActor [self] in
@@ -107,6 +113,49 @@ public final class SocketServer {
             if answer.value.quit {
                 DispatchQueue.main.async { MainActor.assumeIsolated { self.requestQuit() } }
             }
+        }
+    }
+
+    /// A window app's hello (FrameWire): its app id, phone and package; nil for any other request.
+    nonisolated static func frameHello(_ line: String) -> (appId: String, phoneId: String, package: String)? {
+        guard line.contains(FrameWire.hello), let doc = JSONValue.parse(line), doc["method"]?.string == FrameWire.hello
+        else { return nil }
+        let a = doc["args"]?.array ?? []
+        let appId = a.count > 0 ? a[0].string ?? "" : ""
+        let phoneId = a.count > 1 ? a[1].string ?? "" : ""
+        let package = a.count > 2 ? a[2].string ?? "" : ""
+        return (appId, phoneId, package)
+    }
+
+    /// The line of a window app (RemoteFrames): no longer request and answer, but its frame's messages both ways
+    /// for as long as it runs. Read here; handled on the main thread in order; written from the main thread.
+    private nonisolated func serveFrame(_ conn: Int32, _ reader: LineReader,
+                                        _ hello: (appId: String, phoneId: String, package: String)) {
+        let channel = FrameChannel(fd: conn, appId: hello.appId, phoneId: hello.phoneId, package: hello.package)
+        let valid = Names.validId(hello.phoneId) && (hello.package == Streaming.screen || Names.validPackage(hello.package))
+            && hello.appId == Paths.appIdFor(hello.phoneId, hello.package)
+        DispatchQueue.main.async { [self] in
+            MainActor.assumeIsolated {
+                guard valid, let remote = agent.frames as? RemoteFrames else {
+                    Log.write("window", "a window app said hello for \(hello.appId) and was turned away")
+                    channel.sendLine(SocketServer.error("BadRequest", "Not a window this app shows."))
+                    channel.send(.quit)
+                    return
+                }
+                remote.hello(channel)
+            }
+        }
+        while !stopped.value, let line = reader.next() {
+            guard let e = FrameWire.decodeEvent(line) else { continue }
+            DispatchQueue.main.async { [self] in
+                MainActor.assumeIsolated { (agent.frames as? RemoteFrames)?.event(channel, e) }
+            }
+        }
+        // closed here, under the channel's lock, so the main thread never writes to a number used again
+        connections.with { _ = $0.remove(conn) }
+        channel.closeSocket()
+        DispatchQueue.main.async { [self] in
+            MainActor.assumeIsolated { (agent.frames as? RemoteFrames)?.dropped(channel) }
         }
     }
 
@@ -165,7 +214,8 @@ public final class SocketServer {
     /// What `KitePhone keys` prints (Core's PhoneKeymap).
     static let keysText = """
         In a phone app's window every key goes to the app as typed, except:
-          ⌥↑ / ⌥↓   one mouse-wheel step (next or previous video, scrolling); held, it repeats
+          ↑ / ↓      one mouse-wheel step (next or previous video, scrolling); held, it repeats
+          ⌥↑ / ⌥↓    the arrow keys themselves (a cursor in a text field)
           ⌘[         Android Back (the title bar has a Back button too)
           ⌘W         closes the window
           ⌘C ⌘V ⌘X ⌘A  the phone's own copy, paste, cut and select all

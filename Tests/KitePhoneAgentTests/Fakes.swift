@@ -306,12 +306,13 @@ final class Rig {
     let agent: Agent
     var messages: [(kind: String, text: String)] = []
 
-    init(_ before: ((Places) -> Void)? = nil) {
+    /// WRAP: the agent's frames made around the fake ones (RemoteFrames with FakeFrames as its local frames).
+    init(_ before: ((Places) -> Void)? = nil, wrap: ((FakeFrames) -> AppFrames)? = nil) {
         places = Places(home: Temp.dir())
         before?(places)
         let tools = AgentTools(adb: "/fake/adb", scrcpy: "/fake/scrcpy", scrcpyServer: "/fake/scrcpy-server",
                                companionApk: "/fake/none.apk", installed: { true })
-        agent = Agent(frames: frames, notifier: notifier, clipboard: clipboard, power: power, loginItem: loginItem,
+        agent = Agent(frames: wrap?(frames) ?? frames, notifier: notifier, clipboard: clipboard, power: power, loginItem: loginItem,
                       adb: adb, runtime: rt, places: places, tools: tools)
         agent.addMessageHandler { [weak self] kind, text in self?.messages.append((kind, text)) }
     }

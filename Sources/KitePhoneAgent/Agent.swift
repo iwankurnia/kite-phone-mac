@@ -159,6 +159,43 @@ public final class Agent: PhoneAgent {
         noCompanionInstall = env["KITE_PHONE_NO_COMPANION_INSTALL"] == "1"
         hostName = Agent.machineName()
         lastCall = runtime.now
+        (frames as? RemoteFrames)?.agent = self
+    }
+
+    // ------------------------------------------------------------------ the phone's apps on the Mac
+    /// The window apps in ~/Applications/Apps on <phone> (Launchers): they follow the paired phones and their app
+    /// lists from now on. Set once by the composition root; nil (tests, no helper program) = none.
+    public var launchers: Launchers? {
+        didSet {
+            guard launchers != nil, oldValue == nil else { return }
+            addChangedHandler { [weak self] in self?.syncLaunchers() }
+            syncLaunchers()
+        }
+    }
+
+    func syncLaunchers() {
+        guard let launchers, !stopped else { return }
+        launchers.sync(launcherSnapshot())
+    }
+
+    /// Reads the paired phones and their app lists (off the main thread: the registry is shared).
+    nonisolated func launcherSnapshot() -> @Sendable () -> [LauncherPhone] {
+        let reg = self.reg, places = self.places
+        return { Agent.launcherPhones(reg, places) }
+    }
+
+    nonisolated static func launcherPhones(_ reg: Registry, _ places: Places) -> [LauncherPhone] {
+        reg.all.map { phone in
+            let apps = reg.apps(phone.id).map { a -> LauncherApp in
+                let icon = places.iconFile(phone.id, a.package)
+                var stamp = ""
+                var st = stat()
+                let has = stat(icon, &st) == 0
+                if has { stamp = a.iconHash.isEmpty ? "\(st.st_size)-\(st.st_mtimespec.tv_sec)" : a.iconHash }
+                return LauncherApp(package: a.package, label: a.label, iconPng: has ? icon : "", iconStamp: stamp)
+            }
+            return LauncherPhone(id: phone.id, name: phone.rec.name, apps: apps)
+        }
     }
 
     public var library: PhoneLibrary {
@@ -526,6 +563,7 @@ public final class Agent: PhoneAgent {
     public func removeFromThisMac(keepPairings: Bool) async {
         touch()
         shutDown(exit: true)
+        await launchers?.removeAll()
         notifier.removeAllPhoneNotifications()
         setLoginItem(false)
         log.stop()

@@ -36,10 +36,15 @@ ported **all of it**. This repo ports all of it to macOS as one app, `KitePhone.
   protocol, VideoToolbox decode, our window and title bar. No scrcpy SDL windows, no Accessibility permission,
   no global key hooks. **Phone sound** stays a headless `scrcpy --no-video --no-window --no-control` run by the
   agent, as KiteOS and Windows do.
-- **Phone apps appear inside the app only** (the owner's choice): no per-app .app shims, nothing in
-  ~/Applications, Launchpad or Spotlight. Phone apps are listed in the Phone window and the menu-bar flyout;
-  every phone window shows under the one KiteOS Phone Dock icon and in the app's Window menu. (KiteOS's
-  "Apps on <phone>" Start section and Windows' Start shortcuts have no Mac counterpart.)
+- **Every phone app is a Mac app of its own** (the owner's choice, 2026-12-11, replacing "inside the app only"):
+  `~/Applications/Apps on <phone>/<App>.app`, one small window app per phone app plus "Phone screen"
+  (KiteOS's "Apps on <phone>" Start section, Windows' Start shortcuts), in Launchpad and Spotlight and keepable
+  in the Dock. Each runs `KitePhone.app/Contents/Helpers/KitePhoneWindow` (hard-linked, never signed itself) and
+  shows its window there, so it has its own Dock icon, name and ⌘-Tab entry; the agent stays in the resident app
+  and drives the window over the socket (`Sources/KitePhoneCore/FrameWire.swift`, `KitePhoneAgent/Launchers.swift`,
+  `RemoteFrames.swift`). Written when the app list or the phone's name changes, kept while the phone is paired,
+  removed when an app goes, the phone is forgotten, and by "Remove from this Mac". `KITE_PHONE_LAUNCHERS`
+  moves the folder (tests, trials).
 - **adb**: the bundled adb with its own server on port **5039** (`ANDROID_ADB_SERVER_PORT`), as KiteOS and
   Windows. Data in `~/Library/Application Support/KitePhone` (`Paths.home`), cache in `~/Library/Caches/KitePhone`,
   log `~/Library/Logs/KitePhone.log`. The app may write only those, the login item (SMAppService), and

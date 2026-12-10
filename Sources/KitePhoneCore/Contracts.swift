@@ -105,7 +105,7 @@ public protocol PhoneLibrary: AnyObject {
 
 /// Everything one phone window streams with. Built by the agent from KiteOS's sessions.scrcpy_args /
 /// mirror_args and stream_settings; the frame turns it into scrcpy-server's arguments.
-public struct StreamRequest: Equatable, Sendable {
+public struct StreamRequest: Equatable, Sendable, Codable {
     /// Paths.appIdFor(...) or Paths.screenAppId(...): identifies the window.
     public var appId: String
     /// The app's label (or the phone's name for its screen): the window title.

@@ -35,7 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.write("app", "KiteOS Phone \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev") starting")
         buildMainMenu()
 
-        let frames = StreamFrames()
+        // phone app windows live in window apps of their own (their own Dock icons; Launchers), or here without
+        // the helper program
+        let launchers = Launchers.standard()
+        let frames = RemoteFrames(launchers: launchers, local: StreamFrames())
         let loginItem = MacLoginItem()
         agent = Agent(frames: frames, notifier: MacNotifier(), clipboard: MacClipboard(), power: MacPower(),
                       loginItem: loginItem)
@@ -53,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         agent.start()
+        agent.launchers = launchers
 
         // Dock icon only while a window is shown; the menu-bar icon always.
         let nc = NotificationCenter.default

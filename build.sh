@@ -1,7 +1,9 @@
 #!/bin/bash
 # Builds KiteOS Phone for macOS: tests, the pinned tools (checked by SHA-256), a universal release build,
 # the app bundle out/KitePhone.app (ad-hoc signed) and out/KitePhone-<version>-macos.zip.
-# Usage: ./build.sh [--no-tests] [--arm64-only]
+# The bundle carries the window apps' program at Contents/Helpers/KitePhoneWindow (Launchers hard-links it into
+# ~/Applications/Apps on <phone>/<App>.app, one per phone app).
+# Usage: ./build.sh [--no-tests] [--arm64-only]      OUT=<folder> ./build.sh   builds into <folder> instead of out/
 set -euo pipefail
 cd "$(dirname "$0")"
 tests=1; arches=(arm64 x86_64)
@@ -31,17 +33,23 @@ if (( tests )); then
   rm -f "$log"
 fi
 
-bins=()
+out="${OUT:-out}"
+bins=(); helpers=()
 for arch in "${arches[@]}"; do
   echo "Building $arch..."
-  swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path ".build-release-$arch" --product KitePhone \
-    2>&1 | grep -vE 'ld: warning: search path' | tail -n 2
-  bins+=("$(swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path ".build-release-$arch" --show-bin-path)/KitePhone")
+  for product in KitePhone KitePhoneWindow; do
+    swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path ".build-release-$arch" --product "$product" \
+      2>&1 | grep -vE 'ld: warning: search path' | tail -n 2
+  done
+  binpath="$(swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path ".build-release-$arch" --show-bin-path)"
+  bins+=("$binpath/KitePhone"); helpers+=("$binpath/KitePhoneWindow")
 done
 
-app=out/KitePhone.app
-rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/tools"
+app="$out/KitePhone.app"
+# (a new file, never one written over: window apps hard-linked to the old helper keep running from it)
+rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources/tools"
 lipo -create "${bins[@]}" -output "$app/Contents/MacOS/KitePhone"
+lipo -create "${helpers[@]}" -output "$app/Contents/Helpers/KitePhoneWindow"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 
@@ -53,10 +61,13 @@ lipo -create "${scrcpys[@]}" -output "$t/scrcpy"
 chmod +x "$t/adb" "$t/scrcpy"
 
 codesign --force --sign - "$t/adb" "$t/scrcpy"
+# nested code first (Contents/Helpers), then the bundle; the window apps are never signed themselves (that would
+# rewrite the shared file): they run this signed program
+codesign --force --sign - --identifier org.kiteos.Phone.window "$app/Contents/Helpers/KitePhoneWindow"
 codesign --force --sign - --identifier org.kiteos.Phone "$app"
 codesign --verify --strict "$app"
 
-zip="out/KitePhone-$version-macos.zip"
+zip="$out/KitePhone-$version-macos.zip"
 rm -f "$zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
 echo "Made $app and $zip ($(du -h "$zip" | cut -f1))"
