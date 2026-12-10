@@ -43,7 +43,7 @@ public enum Geometry {
     public static let trackpadPointsPerNotch: CGFloat = 64
 
     /// The share of the Mac's momentum (the glide after the fingers lift) sent on to the phone.
-    public static let momentumShare: CGFloat = 0.25
+    public static let momentumShare: CGFloat = 0.4
 
     public static func scrollAmount(deltaX: CGFloat, deltaY: CGFloat, precise: Bool) -> (h: Float, v: Float) {
         let k: CGFloat = precise ? 1 / trackpadPointsPerNotch : 1
