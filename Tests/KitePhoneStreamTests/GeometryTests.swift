@@ -62,4 +62,20 @@ import Testing
         let c = Geometry.keepAspect(CGSize(width: 100, height: 800), current: current, aspect: aspect, minWidth: 240)
         #expect(c.width == 240)
     }
+
+    @Test func scrollAxisLock() {
+        var lock = ScrollAxisLock()
+        // a sideways swipe with a little vertical drift: held back until 3 points, then horizontal only
+        #expect(lock.filter(dx: 1, dy: 0.5, began: true, precise: true) == (0, 0))
+        let first = lock.filter(dx: 2, dy: 0.5, began: false, precise: true)
+        #expect(first.dx == 3 && first.dy == 0 && lock.axis == .horizontal)
+        #expect(lock.filter(dx: 4, dy: 2, began: false, precise: true) == (4, 0))
+        // momentum after the fingers lift keeps the axis
+        #expect(lock.filter(dx: 1, dy: 1.5, began: false, precise: true) == (1, 0))
+        // the next gesture decides again
+        #expect(lock.filter(dx: 0.5, dy: 5, began: true, precise: true) == (0, 5))
+        #expect(lock.axis == .vertical)
+        // a mouse wheel passes as it is
+        #expect(lock.filter(dx: 1, dy: 1, began: false, precise: false) == (1, 1))
+    }
 }

@@ -79,3 +79,34 @@ public enum Geometry {
         return CGSize(width: w.rounded(), height: (w * ratio).rounded())
     }
 }
+
+/// One direction per trackpad gesture: the first few points of a gesture decide vertical or horizontal, and the
+/// rest of it (and its momentum) moves only that way, so a sideways swipe no longer scrolls up or down too
+/// (owner, 2026-12-11). A new gesture (its phase "began" or "may begin") decides again. Mouse wheels pass as they are.
+public struct ScrollAxisLock: Equatable, Sendable {
+    public enum Axis: Equatable, Sendable { case undecided, horizontal, vertical }
+
+    /// Points of travel (both axes together) before the direction is decided; until then nothing is sent.
+    public static let decideAfter: CGFloat = 3
+
+    public private(set) var axis: Axis = .undecided
+    private var sumX: CGFloat = 0
+    private var sumY: CGFloat = 0
+
+    public init() {}
+
+    public mutating func filter(dx: CGFloat, dy: CGFloat, began: Bool, precise: Bool) -> (dx: CGFloat, dy: CGFloat) {
+        guard precise else { return (dx, dy) }
+        if began { self = ScrollAxisLock() }
+        if axis == .undecided {
+            sumX += dx
+            sumY += dy
+            guard abs(sumX) + abs(sumY) >= Self.decideAfter else { return (0, 0) }
+            axis = abs(sumX) > abs(sumY) ? .horizontal : .vertical
+            // what was held back while deciding goes with this step
+            let (x, y) = (sumX, sumY)
+            return axis == .horizontal ? (x, 0) : (0, y)
+        }
+        return axis == .horizontal ? (dx, 0) : (0, dy)
+    }
+}
