@@ -45,10 +45,9 @@ ported **all of it**. This repo ports all of it to macOS as one app, `KitePhone.
   (`KITE_PHONE_LAUNCHERS` overrides it), **not** in ~/Applications (macOS 27's Apps view mixes that with the Mac's
   apps): `Apps on <phone>/` holds them only while the phone is connected (registered with LaunchServices, so
   Spotlight finds them), `Phone apps.noindex/<phone id>/` while it is away (unregistered, out of Spotlight). A
-  connection only moves them (rename); they are rewritten only when a label, an icon or the version changed. The
-  phone's section is put on the Dock's right side once, as a folder with KiteOS Phone's icon (persistent-others,
-  then the Dock restarts), never again once the person takes it out (`.dock-folder` in the store records it).
-  Forgetting the phone and "Remove from this Mac" take everything away, the Dock folder too. The first version's
+  connection only moves them (rename); they are rewritten only when a label, an icon or the version changed. No Dock
+  folder (the owner dropped it, 2026-12-11): one an earlier build added (`.dock-folder` in the store records it)
+  is taken out of the Dock once. Forgetting the phone and "Remove from this Mac" take everything away. The first version's
   `~/Applications/Apps on <phone>` folders (marked `.kite-phone`) are removed at start.
 - **adb**: the bundled adb with its own server on port **5039** (`ANDROID_ADB_SERVER_PORT`), as KiteOS and
   Windows. Data in `~/Library/Application Support/KitePhone` (`Paths.home`), cache in `~/Library/Caches/KitePhone`,

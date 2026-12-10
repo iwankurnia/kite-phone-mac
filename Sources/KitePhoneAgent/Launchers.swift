@@ -2,11 +2,12 @@
 // connected; Windows: Start shortcuts). One small window app per phone app, and one for the phone's own screen,
 // under the app's own folder (~/Library/Application Support/KitePhone, KITE_PHONE_LAUNCHERS overrides it):
 //
-//   Apps on <phone name>/                the phone's section: a folder kept in the Dock (added once, with
-//     .kite-phone                        KiteOS Phone's icon); its window apps are here only while the phone is
-//     <App label>.app                    connected, registered with LaunchServices (Spotlight finds them)
+//   Apps on <phone name>/                the phone's section (with KiteOS Phone's icon); its window apps are here
+//     .kite-phone                        only while the phone is connected, registered with LaunchServices
+//     <App label>.app                    (Spotlight finds them)
 //   Phone apps.noindex/<phone id>/       the store: the window apps while the phone is away, unregistered and out
-//     .dock-folder                       of Spotlight's sight (".noindex"); the Dock folder's record
+//     .dock-folder                       of Spotlight's sight (".noindex"); a record that an earlier build put
+//                                        the section in the Dock (taken out again once; no Dock folder now)
 //     <App label>.app
 //
 //   <App label>.app/Contents/Info.plist              org.kiteos.Phone.app.<phone>.<package>, the label, KitePhone*
@@ -17,7 +18,7 @@
 //
 // so every phone app window has its own Dock icon, name and ⌘-Tab entry. A connection or a disconnection only
 // moves bundles (rename(2)); a bundle is rewritten only when its label, icon or version changed. Forgetting the
-// phone and "Remove from this Mac" take all of it away, the Dock folder too. macOS 27's Apps view lists
+// phone and "Remove from this Mac" take all of it away. macOS 27's Apps view lists
 // ~/Applications by fixed categories only, so nothing is put there (the first version did; that is undone once).
 // All the file work runs on one serial queue.
 import Foundation
@@ -425,8 +426,8 @@ public final class Launchers: @unchecked Sendable {
     func bundlePath(_ spec: LauncherSpec) -> String { Paths.join(root, spec.folder, spec.file) }
     func path(_ b: InstalledLauncher) -> String { Paths.join(root, b.folder, b.file) }
 
-    /// The phone's section (marked, with KiteOS Phone's icon, kept even when empty) and store; the section goes
-    /// into the Dock once. A renamed phone's Dock folder follows its section. True when the Dock changed.
+    /// The phone's section (marked, with KiteOS Phone's icon, kept even when empty) and store. True when the Dock
+    /// changed (an earlier build's Dock folder taken out).
     func prepare(_ phone: LauncherPhone, _ section: String) -> Bool {
         let fm = FileManager.default
         let dir = Paths.join(root, section)
@@ -441,20 +442,17 @@ public final class Launchers: @unchecked Sendable {
             return false
         }
         if !fm.fileExists(atPath: Paths.join(dir, "Icon\r")) { shell.setFolderIcon(dir) }
+        // No Dock folder any more (owner, 2026-12-11: "I dont need dock folder"): one an earlier build added (its
+        // record is in the store) is taken out of the Dock once; a folder the person put there is left alone.
         let record = Paths.join(store, Self.dockRecord)
-        let recorded = (try? String(contentsOfFile: record, encoding: .utf8))?.trimmingCharacters(in: .newlines)
+        guard let recorded = (try? String(contentsOfFile: record, encoding: .utf8))?.trimmingCharacters(in: .newlines)
+        else { return false }
         var changed = false
-        if let recorded {
-            if recorded != dir && shell.dockFolders().contains(where: { Self.samePath($0, recorded) }) {
-                // the phone was renamed: its Dock folder points at the new section, where it was
-                changed = shell.replaceDockFolder(recorded, with: dir, label: section)
-                Log.write("launchers", "\(phone.id): the Dock folder follows the section to \(section)")
-            }
-        } else if !shell.dockFolders().contains(where: { Self.samePath($0, dir) }) {
-            changed = shell.addDockFolder(dir, label: section)
-            Log.write("launchers", "\(phone.id): \(section) \(changed ? "added to" : "could not be added to") the Dock")
+        for f in Set([recorded, dir]) where shell.dockFolders().contains(where: { Self.samePath($0, f) }) {
+            changed = shell.removeDockFolder(f) || changed
         }
-        if recorded != dir { try? Data((dir + "\n").utf8).write(to: URL(fileURLWithPath: record)) }
+        if changed { Log.write("launchers", "\(phone.id): \(section) taken out of the Dock") }
+        try? fm.removeItem(atPath: record)
         return changed
     }
 

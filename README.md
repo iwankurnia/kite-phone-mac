@@ -9,8 +9,8 @@ Underneath it is [scrcpy](https://github.com/Genymobile/scrcpy)'s server over ad
 decodes the picture in hardware (VideoToolbox). Nothing goes through the internet.
 
 Every phone app is a Mac app of its own while the phone is connected, with its own Dock icon and name and found by
-Spotlight: they sit in a folder **Apps on <phone>** that KiteOS Phone keeps on the right of the Dock (it is put there
-once; take it out and it stays out). The folder empties while the phone is away and fills again when it comes back.
+Spotlight (and in the menu-bar panel), and none of them while the phone is away. They are kept in
+`~/Library/Application Support/KitePhone/Apps on <phone>`, never in the Apps view with your Mac apps.
 
 Keys can be mapped to touches, per app: the keyboard button on a phone window's title bar has **Edit Keys…** (taps,
 double taps, swipes, holds, a W/A/S/D-style joystick and recorded macros, placed on the picture) and the on/off

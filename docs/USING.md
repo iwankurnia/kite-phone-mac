@@ -1,8 +1,7 @@
 # Your phone's apps on the Mac: KiteOS Phone
 
 KiteOS Phone shows your Android phone's apps as windows on your Mac. Each phone app is a Mac app of its own while
-the phone is connected: its own window, Dock icon, name in ⌘-Tab, and an entry in Spotlight and in the **Apps on
-<phone>** folder in your Dock. You use them with the trackpad, mouse and keyboard, and the phone's sound plays on
+the phone is connected: its own window, Dock icon, name in ⌘-Tab, and an entry in Spotlight. You use them with the trackpad, mouse and keyboard, and the phone's sound plays on
 the Mac. Underneath it is scrcpy over adb (Android's developer connection). Nothing goes through the internet. It is
 the macOS edition of KiteOS's KiteOS Phone and of KiteOS Phone for Windows, and works the same way.
 
@@ -56,15 +55,14 @@ kitephone help                    # every command
 - On Wi-Fi the phone reconnects by itself whenever both are on the same network and Wireless debugging is on.
   Android switches Wireless debugging off after a restart or a Wi-Fi change on some phones. If that happens, switch
   it on again.
-- **The phone's apps** are in the **Apps on <phone>** folder on the right of your Dock (KiteOS Phone puts it there
-  once; take it out and it stays out), in Spotlight (⌘Space, type the app's name), in the menu-bar panel and in
-  the Phone window, **only while the phone is connected**. The folder empties the moment the phone goes away and
-  fills again when it comes back. They are not in the Apps view, so they never mix with your Mac apps.
+- **The phone's apps** are in the menu-bar panel, in the Phone window and in Spotlight (⌘Space, type the app's
+  name), **only while the phone is connected**: they leave Spotlight the moment the phone goes away and come back
+  when it reconnects. They are not in the Apps view, so they never mix with your Mac apps.
 - **Open an app** from any of those. It comes to the front as an app of its own, with the phone app's icon in the
   Dock; right-click that icon › Options › **Keep in Dock** to keep it there. Opening it again brings its window
   forward. Closing the window (or ⌘Q) closes the app on the phone too (it leaves the phone's recent apps), unless
   the phone's own screen is showing it.
-- **If KiteOS Phone is not running,** opening a phone app from the Dock or Spotlight starts it first. To open it
+- **If KiteOS Phone is not running,** opening a phone app from Spotlight or a Dock icon you kept starts it first. To open it
   yourself, open **KitePhone** from Applications or Spotlight; it shows its menu-bar icon and the Phone window.
 
 ## An app's window
@@ -123,7 +121,7 @@ Keys can do touches on the phone, per app: a tap, a double tap, a swipe, a hold,
 ## The rest of KiteOS Phone
 
 - **The phone's own screen:** click the phone in the Phone window (it shows your wallpaper) or open **Phone
-  screen** from the Dock folder: its whole screen in a window, the KiteOS lock out of the way until you close it.
+  screen** in the menu-bar panel: its whole screen in a window, the KiteOS lock out of the way until you close it.
 - **The menu bar:** the phone icon shows how the phone is connected and how quickly it answers ("19 ms"; "USB" on a
   cable). Click it for the phone's status, what is playing, the **Phone link** switch, the open windows, your
   phones, **Apps on <phone>** with a search field, and **Open Phone**. Right-click it for a short menu.
@@ -183,9 +181,9 @@ Open the Phone window and click **Phone settings**.
   (all on at first). Phone notifications needs the companion's notification access on the phone, which KiteOS
   Phone gives it over adb (and takes back when you switch this off).
 - **On this computer:** **Open KiteOS Phone at login** (it waits in the menu bar so the phone's apps are in the
-  Dock folder and Spotlight as soon as it connects). The same switch is **Open at Login** in the menu-bar panel's ⋯
+  menu-bar panel and Spotlight as soon as it connects). The same switch is **Open at Login** in the menu-bar panel's ⋯
   menu.
-- **Read the app list again** and **Forget this phone** (which also takes its apps and Dock folder away).
+- **Read the app list again** and **Forget this phone** (which also takes its apps away).
 
 ## When the phone is locked
 
@@ -221,5 +219,5 @@ would stay empty. KiteOS Phone tells you when that is the case.
 - The phone's power button puts it to sleep, and the windows go black until you wake it.
 - Notifications that arrived while KiteOS Phone was not running cannot be acted on from the Mac's Notification
   Centre after it starts again; they are cleared when it starts.
-- macOS's Apps view (the old Launchpad) cannot have a section of its own, so phone apps are in the Dock folder and
-  Spotlight instead.
+- macOS's Apps view (the old Launchpad) cannot have a section of its own, so phone apps are in the menu-bar panel
+  and Spotlight instead.

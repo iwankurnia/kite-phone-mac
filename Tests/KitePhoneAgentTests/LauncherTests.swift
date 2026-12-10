@@ -252,11 +252,11 @@ enum LauncherFixture {
         let section = Paths.join(l.root, "Apps on Pixel")
         let store = Paths.join(l.root, "Phone apps.noindex", "p1")
 
-        // paired but away: an empty section in the Dock (once, with the app's icon), the bundles in the store
+        // paired but away: an empty section (with the app's icon), the bundles in the store, nothing in the Dock
         l.apply(phones(false))
         #expect(LauncherFixture.ls(section) == [".kite-phone", "Icon\r"])
-        #expect(LauncherFixture.ls(store) == [".dock-folder", "Phone screen.app", "Chat.app", "Maps.app"])
-        #expect(shell.dock == [section] && shell.restarts == 1 && shell.icons == [section])
+        #expect(LauncherFixture.ls(store) == ["Phone screen.app", "Chat.app", "Maps.app"])
+        #expect(shell.dock.isEmpty && shell.restarts == 0 && shell.icons == [section])
         #expect(shell.registered.isEmpty)
         let chatStored = Paths.join(store, "Chat.app")
         let info = try #require(l.readBundle(store, "", "Chat.app"))
@@ -275,12 +275,12 @@ enum LauncherFixture {
         l.apply(phones(true))
         let chat = Paths.join(section, "Chat.app")
         #expect(LauncherFixture.ls(section) == [".kite-phone", "Icon\r", "Phone screen.app", "Chat.app", "Maps.app"])
-        #expect(LauncherFixture.ls(store) == [".dock-folder"])
+        #expect(LauncherFixture.ls(store).isEmpty)
         #expect(try FileManager.default.attributesOfItem(atPath: Paths.join(chat, "Contents", "Info.plist"))[.modificationDate] as? Date == written)
         var moved = stat()
         #expect(stat(chat, &moved) == 0 && moved.st_ino == ino.st_ino)
         #expect(Set(shell.registered) == Set(["Phone screen.app", "Chat.app", "Maps.app"].map { Paths.join(section, $0) }))
-        #expect(shell.dock == [section] && shell.restarts == 1)        // not added again
+        #expect(shell.dock.isEmpty && shell.restarts == 0)             // no Dock folder (owner, 2026-12-11)
 
         // a fresh start (the app restarted) with nothing changed: nothing touched
         let again = LauncherFixture.launchers(dir, shell: shell, helper: l.helperBinary)
@@ -295,31 +295,39 @@ enum LauncherFixture {
         rebuilt.apply(phones(true))
         #expect(Launchers.sameProgram(Paths.join(chat, "Contents", "MacOS", "KitePhoneWindow"), rebuilt.helperBinary))
 
-        // away again: unregistered and back in the store; the section stays (the Dock points at it)
+        // away again: unregistered and back in the store; the section stays, empty
         shell.running = ["org.kiteos.Phone.app.p1.com.a"]
         rebuilt.apply(phones(false))
         #expect(LauncherFixture.ls(section) == [".kite-phone", "Icon\r"])
-        #expect(LauncherFixture.ls(store) == [".dock-folder", "Phone screen.app", "Chat.app", "Maps.app"])
+        #expect(LauncherFixture.ls(store) == ["Phone screen.app", "Chat.app", "Maps.app"])
         #expect(Set(shell.unregistered) == Set(["Phone screen.app", "Chat.app", "Maps.app"].map { Paths.join(section, $0) }))
 
-        // the person took the Dock folder out: never put back
-        shell.dock = []
+        // an earlier build's Dock folder (its record in the store) is taken out once; Maps left the phone
+        try Data((section + "\n").utf8).write(to: URL(fileURLWithPath: Paths.join(store, ".dock-folder")))
+        shell.dock = [section]
         rebuilt.apply(phones(true, maps: false))
-        #expect(shell.dock.isEmpty && LauncherFixture.ls(section).contains("Chat.app") && !LauncherFixture.ls(section).contains("Maps.app"))
+        #expect(shell.dock.isEmpty && shell.restarts == 1 && !Files.exists(Paths.join(store, ".dock-folder")))
+        #expect(LauncherFixture.ls(section).contains("Chat.app") && !LauncherFixture.ls(section).contains("Maps.app"))
         #expect(!LauncherFixture.ls(store).contains("Maps.app"))
 
-        // renamed: the bundles move to the new section, the old one goes, the Dock folder (if kept) follows
+        // a folder the person put in the Dock themselves is left there
         shell.dock = [section]
+        rebuilt.apply(phones(true, maps: false))
+        #expect(shell.dock == [section] && shell.restarts == 1)
+
+        // renamed: the bundles move to the new section, the old one goes
+        shell.dock = []
         rebuilt.apply(phones(true, name: "My Pixel", maps: false))
         let renamed = Paths.join(l.root, "Apps on My Pixel")
         #expect(!Files.exists(section))
         #expect(LauncherFixture.ls(renamed) == [".kite-phone", "Icon\r", "Phone screen.app", "Chat.app"])
-        #expect(shell.dock == [renamed])
-        #expect((try? String(contentsOfFile: Paths.join(store, ".dock-folder"), encoding: .utf8)) == renamed + "\n")
+        #expect(shell.dock.isEmpty)
 
-        // something of the person's own in the root is never touched; forgotten: all of ours goes, the Dock too
+        // something of the person's own in the root is never touched; forgotten: all of ours goes, and a Dock
+        // folder pointing at the section with it
         let mine = Paths.join(l.root, "Apps on Mine")
         try FileManager.default.createDirectory(atPath: mine, withIntermediateDirectories: true)
+        shell.dock = [renamed]
         let restarts = shell.restarts
         rebuilt.apply([])
         #expect(!Files.exists(renamed) && !Files.exists(store))
@@ -360,14 +368,14 @@ enum LauncherFixture {
         let fallback = LauncherApp(package: "com.new", label: "New", iconPng: "", iconStamp: "")
         let section = Paths.join(l.root, "Apps on Pixel")
         #expect(l.ensureNow(phones, phoneId: "p1", package: "com.a", fallback: fallback) == Paths.join(section, "Chat.app"))
-        #expect(shell.registered == [Paths.join(section, "Chat.app")] && shell.dock == [section])
+        #expect(shell.registered == [Paths.join(section, "Chat.app")] && shell.dock.isEmpty)
         // an app the list does not have yet
         #expect(l.ensureNow(phones, phoneId: "p1", package: "com.new", fallback: fallback) == Paths.join(section, "New.app"))
         #expect(l.ensureNow(phones, phoneId: "p9", package: "com.a", fallback: fallback) == nil)
         #expect(l.scan().count == 2)
         await l.removeAll()
         #expect(l.scan().isEmpty && !Files.exists(section) && !Files.exists(Paths.join(l.root, "Phone apps.noindex")))
-        #expect(shell.dock.isEmpty && shell.restarts == 2)
+        #expect(shell.dock.isEmpty && shell.restarts == 0)
         // and nothing is made again
         let made = await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
             l.ensure(phones: { phones }, phoneId: "p1", package: "com.a", fallback: fallback) { c.resume(returning: $0) }
