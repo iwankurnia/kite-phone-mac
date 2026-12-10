@@ -271,8 +271,11 @@ extension Agent {
             s.frameGone = true
             s.frame = nil
             endSession(s)
-        case .ended(let log, _):
-            let quick = rt.now - s.started < Streaming.quickFail
+        case .ended(let log, let pictureShown):
+            // KiteOS QUICK_FAIL counts from scrcpy's start; our frame also copies the server and opens the tunnel
+            // first, which took 7 s over a weak Wi-Fi link before adb dropped it (2026-12-11), so a stream that
+            // never showed a picture counts as quick too (still two retries at most).
+            let quick = rt.now - s.started < Streaming.quickFail || !pictureShown
             let serial = serialOf(s.phoneId)
             if !s.closing && quick && s.encoderOptions, let serial {
                 // the phone's encoder may refuse the codec options: once without them, before anything else

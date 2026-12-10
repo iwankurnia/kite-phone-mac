@@ -92,7 +92,7 @@ import Testing
         #expect(req.serial == "AQ1" && req.adbPath == "/fake/adb" && req.serverPath == "/fake/scrcpy-server")
         #expect(req.serverVersion == Paths.scrcpyVersion)
         #expect(req.adbEnvironment["ANDROID_ADB_SERVER_PORT"] == "5039")
-        #expect(req.flex && req.maxSize == 0 && req.showFit && !req.fitIsPhone)
+        #expect(req.flex && req.maxSize == Streaming.flexMaxSize && req.showFit && !req.fitIsPhone)
         #expect(req.maxFps == 60 && req.videoBitRate == 16_000_000 && req.videoBufferMs == 0)   // a cable
         #expect(req.codecOptions == Streaming.encoderOptions)
         #expect(r.rt.running("--no-video").count == 1)

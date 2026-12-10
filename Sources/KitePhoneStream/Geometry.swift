@@ -35,10 +35,14 @@ public enum Geometry {
 
     /// NSEvent scrolling deltas as scrcpy's scroll amounts (SDL's wheel event as scrcpy reads it: x is the
     /// negated horizontal delta, y the vertical one; one unit = one notch). A mouse wheel's deltas are notches
-    /// already; a trackpad's precise deltas are points, and about ten points make a notch (KiteOS STEP_V120 is
-    /// one notch per wheel click).
+    /// already. A trackpad's precise deltas are points: SDL takes ten points as a notch, but Android scrolls a
+    /// notch by its vertical scroll factor (64 dp on most phones), so content ran about six times faster than the
+    /// fingers ("scroll moves the screen too much", owner, 2026-12-11). With one dp a point (follow mode), a
+    /// point / 64 keeps the page under the fingers.
+    public static let trackpadPointsPerNotch: CGFloat = 64
+
     public static func scrollAmount(deltaX: CGFloat, deltaY: CGFloat, precise: Bool) -> (h: Float, v: Float) {
-        let k: CGFloat = precise ? 0.1 : 1
+        let k: CGFloat = precise ? 1 / trackpadPointsPerNotch : 1
         func clamp(_ v: CGFloat) -> Float { Float(min(max(v, -16), 16)) }
         return (clamp(-deltaX * k), clamp(deltaY * k))
     }

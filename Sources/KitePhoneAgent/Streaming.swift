@@ -111,6 +111,12 @@ enum Streaming {
     /// visible frame less the title bar (320 dp at least), resized with the window (flex). Phone size (the fit
     /// switch): the phone's own w×h/dpi, the video scaled to the window's long side in pixels (max_size), no flex.
     /// The phone's own screen: display 0 (all 0), scaled to the window as KiteOS mirror_args.
+    /// Follow mode's ceiling for the display's long side in pixels, sent as max_size: scrcpy-server keeps the
+    /// dpi and only limits a resized flex display to max_size, so a full-screen window on a Retina Mac asked for
+    /// 2940×1846 and the phone's encoder failed (MediaCodec CodecException, first real-phone run 2026-12-11).
+    /// 1920 is scrcpy's own advice when an encoder refuses a size (doc/video.md, "-m1920").
+    static let flexMaxSize = 1920
+
     static func plan(phoneScreen: [Int]?, screen: ScreenInfo, follow: Bool, isScreen: Bool) -> WindowPlan {
         let scale = clampScale(screen.scale)
         let room: Double? = screen.height > 0 ? Double(screen.height) : nil
@@ -123,7 +129,7 @@ enum Streaming {
         }
         let display = pixels(size)
         return WindowPlan(displayWidth: display.w, displayHeight: display.h, displayDpi: dpi(size),
-                          flex: window == nil, maxSize: window.map { max($0.w, $0.h) } ?? 0,
+                          flex: window == nil, maxSize: window.map { max($0.w, $0.h) } ?? flexMaxSize,
                           windowWidth: points.w, windowHeight: points.h)
     }
 

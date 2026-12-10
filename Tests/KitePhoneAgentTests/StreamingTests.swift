@@ -87,7 +87,7 @@ import Testing
         let infinix = [1080, 2400, 420]          // 411 × 914 dp
         // a 14-inch MacBook Pro's visible frame (1512 × 944 points, Retina): the phone's width, the height that fits
         var p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: true, isScreen: false)
-        #expect(p == Streaming.WindowPlan(displayWidth: 824, displayHeight: 1808, displayDpi: 320, flex: true, maxSize: 0,
+        #expect(p == Streaming.WindowPlan(displayWidth: 824, displayHeight: 1808, displayDpi: 320, flex: true, maxSize: 1920,
                                           windowWidth: 412, windowHeight: 904))
         // room for the whole phone: its own dp height (914 -> 912 points)
         p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 2560, height: 1400, scale: 2), follow: true, isScreen: false)

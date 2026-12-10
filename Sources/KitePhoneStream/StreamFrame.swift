@@ -61,7 +61,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     init(request: StreamRequest, screen: NSScreen?) {
         self.request = request
         self.fitIsPhone = request.fitIsPhone
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: max(1, request.windowWidth), height: max(1, request.windowHeight)),
+        window = FrameWindow(contentRect: NSRect(x: 0, y: 0, width: max(1, request.windowWidth), height: max(1, request.windowHeight)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         super.init()
@@ -106,6 +106,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         let h = total - layout
         barHeight = h > 10 && h < 80 ? h.rounded() : 28
         root.barHeight = barHeight
+        (window as? FrameWindow)?.titleBarHeight = barHeight
         if let zoom = window.standardWindowButton(.zoomButton) {
             bar.leading = zoom.frame.maxX + 12
         }
@@ -308,6 +309,20 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     func windowDidResignKey(_ notification: Notification) {
         bar.setActive(false)
         releaseInput()
+    }
+
+    /// Zoom (a double-click on the title bar, the green button with ⌥): the whole visible screen when the app
+    /// follows the window; the largest size of the picture's shape when it keeps the phone's.
+    func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame: NSRect) -> NSRect {
+        guard !request.flex else { return defaultFrame }
+        let aspect = frameW > 0 && frameH > 0 ? CGSize(width: frameW, height: frameH)
+            : CGSize(width: request.windowWidth, height: request.windowHeight)
+        guard aspect.width > 0, aspect.height > 0 else { return defaultFrame }
+        let room = CGSize(width: defaultFrame.width, height: defaultFrame.height - barHeight)
+        let k = min(room.width / aspect.width, room.height / aspect.height)
+        let size = CGSize(width: (aspect.width * k).rounded(), height: (aspect.height * k).rounded() + barHeight)
+        return NSRect(x: defaultFrame.midX - size.width / 2, y: defaultFrame.maxY - size.height,
+                      width: size.width, height: size.height)
     }
 
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
@@ -599,5 +614,40 @@ final class FrameRootView: NSView {
         let area = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
         picture?.frame = area
         splash?.frame = area
+    }
+}
+
+
+/// The phone window. A double-click anywhere on the title bar except its buttons does what System Settings ›
+/// Desktop & Dock says (zoom to fill the screen by default, or minimise). Caught here, before the views: with a
+/// transparent title bar the click lands in AppKit's own title-bar view or ours depending on where it falls, and
+/// a double-click on the bar did nothing (owner, 2026-12-11).
+final class FrameWindow: NSWindow {
+    var titleBarHeight: CGFloat = 28
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, event.clickCount == 2, let content = contentView,
+           !styleMask.contains(.fullScreen) {
+            let p = content.convert(event.locationInWindow, from: nil)
+            let inBar = content.isFlipped ? p.y <= titleBarHeight : p.y >= content.bounds.height - titleBarHeight
+            let hit = content.superview.flatMap { content.hitTest($0.convert(event.locationInWindow, from: nil)) }
+            if inBar, !(hit is NSButton), !isOverStandardButton(event.locationInWindow) {
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize" {
+                case "Minimize": performMiniaturize(nil)
+                case "None": break
+                default: performZoom(nil)
+                }
+                return
+            }
+        }
+        super.sendEvent(event)
+    }
+
+    private func isOverStandardButton(_ point: NSPoint) -> Bool {
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            if let b = standardWindowButton(kind), let sv = b.superview,
+               b.frame.contains(sv.convert(point, from: nil)) { return true }
+        }
+        return false
     }
 }
