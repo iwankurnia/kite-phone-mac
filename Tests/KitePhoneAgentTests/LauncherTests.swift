@@ -138,7 +138,7 @@ enum LauncherFixture {
         #expect(plan.map(\.visible) == [true, true, true, true, false])
         #expect(Launchers.sections(phones) == ["p1": "Apps on Pixel", "p2": "Apps on Pixel (p2)"])
         #expect(plan[0].package == Streaming.screen && plan[0].label == "Phone screen" && plan[0].appId == Paths.screenAppId("p1"))
-        #expect(plan[1].appId == "phone.p1.com.a" && plan[1].iconStamp == "h1")
+        #expect(plan[1].appId == "phone.p1.com.a" && plan[1].iconStamp == "h1." + Icns.style)
         #expect(plan[3].label == "com.c")
     }
 
@@ -156,7 +156,7 @@ enum LauncherFixture {
         #expect(p["NSHighResolutionCapable"] as? Bool == true)
         #expect(p["KitePhoneAppId"] as? String == "phone.p1.com.my_app")
         #expect(p["KitePhonePhoneId"] as? String == "p1" && p["KitePhonePackage"] as? String == "com.my_app")
-        #expect(p["KitePhoneVersion"] as? String == "1.0.4" && p["KitePhoneIconStamp"] as? String == "h9")
+        #expect(p["KitePhoneVersion"] as? String == "1.0.4" && p["KitePhoneIconStamp"] as? String == "h9." + Icns.style)
         #expect((try? PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)) != nil)
     }
 
@@ -260,7 +260,7 @@ enum LauncherFixture {
         #expect(shell.registered.isEmpty)
         let chatStored = Paths.join(store, "Chat.app")
         let info = try #require(l.readBundle(store, "", "Chat.app"))
-        #expect(info.phoneId == "p1" && info.package == "com.a" && info.label == "Chat" && info.version == "1.2.3" && info.iconStamp == "h1")
+        #expect(info.phoneId == "p1" && info.package == "com.a" && info.label == "Chat" && info.version == "1.2.3" && info.iconStamp == "h1." + Icns.style)
         let exe = Paths.join(chatStored, "Contents", "MacOS", "KitePhoneWindow")
         var a = stat(), b = stat()
         #expect(stat(exe, &a) == 0 && stat(l.helperBinary, &b) == 0 && a.st_ino == b.st_ino)    // a hard link

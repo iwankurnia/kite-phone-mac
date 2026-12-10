@@ -220,7 +220,9 @@ public final class Launchers: @unchecked Sendable {
                     if !files.insert(file.lowercased()).inserted { continue }
                 }
                 specs.append(LauncherSpec(phoneId: phone.id, package: app.package, label: app.label.isEmpty ? app.package : app.label,
-                                          iconPng: app.iconPng, iconStamp: app.iconStamp, folder: folder, file: file))
+                                          iconPng: app.iconPng,
+                                          iconStamp: app.iconStamp.isEmpty ? "" : app.iconStamp + "." + Icns.style,
+                                          folder: folder, file: file))
             }
         }
         return specs
