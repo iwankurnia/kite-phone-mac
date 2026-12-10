@@ -42,6 +42,12 @@ public enum PhoneKeymap {
 public enum PhoneResolution {
     public static let share: Double = 0.7
 
+    /// The longest side a resized phone window's display may have, in pixels. scrcpy's own advice when an encoder
+    /// refuses a size (doc/video.md, "-m1920"). We scale BOTH sides down to it ourselves: scrcpy-server's resize only
+    /// clips the long side (Size.constrain(..., false)), so 2058×1292 became 1920×1292, another shape than the
+    /// screen, and a full-screen window showed bars at its sides (owner, 2026-12-11).
+    public static let maxSide = 1920
+
     /// The pixels a point the phone is asked for, on a screen of BACKING pixels a point.
     public static func scale(_ backing: Double) -> Double { max(1, backing * share) }
 }

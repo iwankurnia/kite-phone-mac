@@ -44,6 +44,9 @@ import Testing
         let px = Geometry.displayPixels(points: CGSize(width: 400, height: 820), scale: 2)
         #expect(px?.width == 800 && px?.height == 1640)
         #expect(Geometry.displayPixels(points: .zero, scale: 2) == nil)
+        // full screen on a 15-inch MacBook Air at 1.4: 2058×1292 shrinks to 1920×1206, keeping its shape
+        let full = Geometry.displayPixels(points: CGSize(width: 1470, height: 923), scale: 1.4)
+        #expect(full?.width == 1920 && full?.height == 1206)
     }
 
     @Test func keepAspect() {

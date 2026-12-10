@@ -3,6 +3,7 @@
 // window's picture area as the size the flex display is asked for.
 import CoreGraphics
 import Foundation
+import KitePhoneCore
 
 public enum Geometry {
     /// The picture's rectangle in a view of `bounds` (top-left origin): the frame scaled to fit, centred
@@ -49,8 +50,17 @@ public enum Geometry {
 
     /// The picture area in points as the display size asked for in pixels (Windows/KiteOS follow_display:
     /// one dp a point at the screen's scale, so pixels = points × backingScaleFactor).
-    public static func displayPixels(points: CGSize, scale: CGFloat) -> (width: UInt16, height: UInt16)? {
-        let w = Int((points.width * scale).rounded()), h = Int((points.height * scale).rounded())
+    /// Both sides shrink together so the long one is at most MAXSIDE: the display keeps the window's shape.
+    public static func displayPixels(points: CGSize, scale: CGFloat,
+                                     maxSide: Int = PhoneResolution.maxSide) -> (width: UInt16, height: UInt16)? {
+        var fw = points.width * scale, fh = points.height * scale
+        let long = max(fw, fh)
+        if maxSide > 0, long > CGFloat(maxSide) {
+            let k = CGFloat(maxSide) / long
+            fw *= k
+            fh *= k
+        }
+        let w = Int(fw.rounded()), h = Int(fh.rounded())
         guard w >= 1, h >= 1 else { return nil }
         return (UInt16(min(w, 0xFFFF)), UInt16(min(h, 0xFFFF)))
     }

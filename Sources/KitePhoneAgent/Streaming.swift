@@ -115,7 +115,7 @@ enum Streaming {
     /// dpi and only limits a resized flex display to max_size, so a full-screen window on a Retina Mac asked for
     /// 2940×1846 and the phone's encoder failed (MediaCodec CodecException, first real-phone run 2026-12-11).
     /// 1920 is scrcpy's own advice when an encoder refuses a size (doc/video.md, "-m1920").
-    static let flexMaxSize = 1920
+    static let flexMaxSize = PhoneResolution.maxSide
 
     static func plan(phoneScreen: [Int]?, screen: ScreenInfo, follow: Bool, isScreen: Bool) -> WindowPlan {
         let scale = PhoneResolution.scale(clampScale(screen.scale))   // the phone draws at 70 % (points stay)
