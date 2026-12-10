@@ -2,14 +2,16 @@
 // as typed (as the Windows edition since 1.0.9: detecting typing, videos and pagers on the phone was too
 // unreliable), except
 //
-//   ⌥↑ / ⌥↓   one mouse-wheel step (up / down), held: again after 400 ms, then every 120 ms
+//   ↑ / ↓     one mouse-wheel step (up / down), held: again after 400 ms, then every 120 ms (owner, 2026-12-11:
+//             the arrows scroll feeds and step through videos, as a wheel does)
+//   ⌥↑ / ⌥↓   the arrow keys themselves, without Option (a cursor in a text field, lists that move with arrows)
 //   ⌘[         Android Back (the Mac's own Back shortcut; the title bar has a Back button too)
 //   ⌘W         closes the window (the Mac's own; handled by the window, not passed on)
 //
-// Windows and KiteOS use Ctrl+↑/↓; on the Mac those belong to Mission Control and App Exposé, so Option is
-// used. Any other ⌘ shortcut is the Mac's (⌘Q, ⌘H, ⌘M, ⌘`) and is not passed to the phone; ⌘C / ⌘V / ⌘X / ⌘A
+// Windows and KiteOS use Ctrl+↑/↓ for the wheel; on the Mac those belong to Mission Control and App Exposé, and
+// the owner wanted the plain arrows anyway. Shift+↑/↓ and the other combinations pass as typed. Any other ⌘ shortcut is the Mac's (⌘Q, ⌘H, ⌘M, ⌘`) and is not passed to the phone; ⌘C / ⌘V / ⌘X / ⌘A
 // are passed as the phone's Ctrl+C / V / X / A (scrcpy's own mapping on macOS).
-public enum PhoneKeyAction: Equatable, Sendable { case pass, wheelUp, wheelDown, back, mac }
+public enum PhoneKeyAction: Equatable, Sendable { case pass, wheelUp, wheelDown, arrowWithoutOption, back, mac }
 
 public enum PhoneKeymap {
     public static let keyUp: UInt16 = 126      // kVK_UpArrow
@@ -22,9 +24,9 @@ public enum PhoneKeymap {
     /// keyCode pressed with these modifiers in a phone app's window.
     public static func decide(keyCode: UInt16, command: Bool, option: Bool, control: Bool, shift: Bool,
                               characters: String) -> PhoneKeyAction {
-        if option && !command && !control && !shift {
-            if keyCode == keyUp { return .wheelUp }
-            if keyCode == keyDown { return .wheelDown }
+        if keyCode == keyUp || keyCode == keyDown, !command, !control, !shift {
+            if option { return .arrowWithoutOption }
+            return keyCode == keyUp ? .wheelUp : .wheelDown
         }
         if command {
             if keyCode == keyLeftBracket && !option && !control && !shift { return .back }

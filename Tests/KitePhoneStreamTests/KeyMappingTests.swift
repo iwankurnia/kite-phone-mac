@@ -1,6 +1,7 @@
 // Mac key codes (kVK_*) to Android key codes, and the meta state.
 import Testing
 @testable import KitePhoneStream
+import KitePhoneCore
 
 @Suite struct KeyMappingTests {
     init() { TestHome.setUp() }
@@ -65,5 +66,15 @@ import Testing
         #expect(!KeyMapping.modifierIsDown(keyCode: 0x38, flags: (1 << 17) | 0x04))   // only the right one is down
         #expect(KeyMapping.modifierIsDown(keyCode: 0x3C, flags: (1 << 17) | 0x04))
         #expect(KeyMapping.modifierIsDown(keyCode: 0x3A, flags: (1 << 19) | 0x20))
+    }
+
+    @Test func arrowsAreTheWheel() {
+        func d(_ code: UInt16, option: Bool = false, shift: Bool = false) -> PhoneKeyAction {
+            PhoneKeymap.decide(keyCode: code, command: false, option: option, control: false, shift: shift, characters: "")
+        }
+        #expect(d(PhoneKeymap.keyUp) == .wheelUp && d(PhoneKeymap.keyDown) == .wheelDown)
+        #expect(d(PhoneKeymap.keyUp, option: true) == .arrowWithoutOption)
+        #expect(d(PhoneKeymap.keyDown, shift: true) == .pass)      // selecting text
+        #expect(d(123) == .pass)                                   // ← stays an arrow
     }
 }

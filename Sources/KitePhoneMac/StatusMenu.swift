@@ -170,6 +170,8 @@ public final class StatusMenu: NSObject, MenuBar, NSPopoverDelegate {
         NSApp.activate()
         p.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         p.contentViewController?.view.window?.makeKey()
+        // no field takes the focus on its own (the search field glowed, cursor blinking, at every opening)
+        p.contentViewController?.view.window?.makeFirstResponder(nil)
     }
 
     private func makePopover() -> NSPopover {

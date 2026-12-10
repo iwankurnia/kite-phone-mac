@@ -8,7 +8,7 @@
 //   button 4         APP_SWITCH                 button 5        expand the notification panel
 //   wheel/trackpad   INJECT_SCROLL_EVENT
 //   keys             INJECT_KEYCODE with the meta state, every key (PhoneKeymap decides the exceptions:
-//                    ⌥↑/⌥↓ one wheel step, ⌘[ Back, ⌘C/⌘X/⌘A the phone's Ctrl+C/X/A, ⌘V the Mac's text pasted
+//                    ↑/↓ one wheel step, ⌥↑/⌥↓ the arrows, ⌘[ Back, ⌘C/⌘X/⌘A the phone's Ctrl+C/X/A, ⌘V the Mac's text pasted
 //                    (SET_CLIPBOARD paste=true, scrcpy's MOD+v), other ⌘ keys the Mac's own, ⌘W closes)
 import AppKit
 import AVFoundation
@@ -451,6 +451,10 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
             consumedKeys.remove(event.keyCode)
             if !event.isARepeat { startWheel(key: event.keyCode, up: decision == .wheelUp) }
             return true
+        case .arrowWithoutOption:
+            consumedKeys.remove(event.keyCode)
+            sendKey(event, down: true)
+            return true
         case .pass:
             if f.contains(.command) {
                 if !event.isARepeat { commandShortcut(event) }
@@ -472,7 +476,6 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
 
     func pictureFlagsChanged(_ event: NSEvent) {
         let code = event.keyCode
-        if !event.modifierFlags.contains(.option) { stopWheel() }
         guard KeyMapping.sentModifierCodes.contains(code), let key = KeyMapping.table[code], let session, started else { return }
         let down = KeyMapping.modifierIsDown(keyCode: code, flags: flags(event))
         if down == (heldKeys[code] != nil) { return }
@@ -505,6 +508,11 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     private func sendKey(_ event: NSEvent, down: Bool) {
         guard let session, started else { return }
         let code = event.keyCode
+        // ⌥↑ / ⌥↓ are the plain arrows (plain ↑ / ↓ are the wheel): Option is not sent with them
+        var flags = self.flags(event)
+        if code == PhoneKeymap.keyUp || code == PhoneKeymap.keyDown {
+            flags &= ~(NSEvent.ModifierFlags.option.rawValue | KeyMapping.deviceLeftOption | KeyMapping.deviceRightOption)
+        }
         if down {
             guard let key = KeyMapping.androidKeycode(keyCode: code, charactersIgnoringModifiers: event.charactersIgnoringModifiers)
             else { return }
@@ -512,13 +520,13 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
             repeatCounts[code] = count
             heldKeys[code] = key
             session.send(.injectKeycode(action: .down, keycode: key, repeatCount: count,
-                                        metaState: KeyMapping.metaState(flags: flags(event),
+                                        metaState: KeyMapping.metaState(flags: flags,
                                                                         keypad: KeyMapping.keypadCodes.contains(code))))
         } else {
             guard let key = heldKeys.removeValue(forKey: code) else { return }
             repeatCounts[code] = nil
             session.send(.injectKeycode(action: .up, keycode: key, repeatCount: 0,
-                                        metaState: KeyMapping.metaState(flags: flags(event),
+                                        metaState: KeyMapping.metaState(flags: flags,
                                                                         keypad: KeyMapping.keypadCodes.contains(code))))
         }
     }

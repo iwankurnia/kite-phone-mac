@@ -355,6 +355,7 @@ struct WindowsList: View {
 struct AppsGrid: View {
     @ObservedObject var model: FlyoutModel
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 5)
+    private static let top = "top"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -367,19 +368,28 @@ struct AppsGrid: View {
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
             }
-            ScrollView(.vertical) {
-                LazyVGrid(columns: columns, spacing: 2) {
-                    if model.showScreenEntry {
-                        tile("Phone screen", image: nil, symbol: "iphone.gen3") { model.mirror() }
-                    }
-                    ForEach(model.filteredApps, id: \.package) { app in
-                        tile(app.label.isEmpty ? app.package : app.label, image: model.image(app.icon), symbol: "app.fill") {
-                            model.launch(app)
+            // Opens at the top. Without the reader the grid came up part-way scrolled (it kept its distance from the
+            // bottom while the list grew), so the first row showed only its names (owner, 2026-12-11).
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id(Self.top)
+                        LazyVGrid(columns: columns, spacing: 2) {
+                            if model.showScreenEntry {
+                                tile("Phone screen", image: nil, symbol: "iphone.gen3") { model.mirror() }
+                            }
+                            ForEach(model.filteredApps, id: \.package) { app in
+                                tile(app.label.isEmpty ? app.package : app.label, image: model.image(app.icon),
+                                     symbol: "app.fill") { model.launch(app) }
+                            }
                         }
                     }
                 }
+                .frame(height: gridHeight)
+                .onAppear { proxy.scrollTo(Self.top, anchor: .top) }
+                .onChange(of: model.search) { _, _ in proxy.scrollTo(Self.top, anchor: .top) }
+                .onChange(of: model.filteredApps.count) { _, _ in proxy.scrollTo(Self.top, anchor: .top) }
             }
-            .frame(height: gridHeight)
             if model.filteredApps.isEmpty && !model.showScreenEntry {
                 Text("No app matches.").font(.system(size: 12)).foregroundStyle(.secondary).padding(4)
             }
