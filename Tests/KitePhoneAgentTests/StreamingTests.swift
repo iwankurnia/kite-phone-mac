@@ -59,7 +59,8 @@ import Testing
         #expect(Streaming.displaySize(1.25) == "448x800/200")
         #expect(Streaming.displaySize(1, 700) == "344x608/152")
         #expect(Streaming.displaySize(1, 300) == "216x384/96")
-        #expect(Streaming.displaySize(0.5) == "360x640/160")
+        #expect(Streaming.displaySize(0.5) == "176x320/80")             // a low picture quality at 1x
+        #expect(Streaming.displaySize(0.25) == "176x320/80")            // never under half a pixel a point (KiteOS MIN_DRAW)
     }
 
     @Test func windowsTakeThePhonesShape() {
