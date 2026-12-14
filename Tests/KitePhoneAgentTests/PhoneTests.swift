@@ -113,7 +113,7 @@ import Testing
         #expect(s[21] == "--ez" && s[22] == "managed_sleep" && s[23] == "true")
         #expect(s[25] == "dark" && s[26] == "false")
         #expect(Companion.connectedArgs(75, "k", dark: true)[26] == "true")
-        #expect(Companion.minVersion == 41)
+        #expect(Companion.minVersion == 42)
         #expect(Companion.screenCommand.contains("app_process / org.kiteos.phone.companion.ScreenBridge"))
         #expect(Companion.screenCommand.hasPrefix("CLASSPATH=$(pm path org.kiteos.phone.companion | "))
         #expect([Companion.screenDark, Companion.screenLight, Companion.screenEnd] == ["DARK\n", "LIGHT\n", "END\n"])
