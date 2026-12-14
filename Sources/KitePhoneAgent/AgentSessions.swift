@@ -95,7 +95,7 @@ extension Agent {
     }
 
     /// KiteOS close_on_phone: a window closed here; its app is paused if it is what the phone plays, then taken off
-    /// the phone's recent apps. HANDED_OVER: closed there too, and the KiteOS lock back.
+    /// the phone's recent apps. HANDED_OVER: closed there too (the phone is made dark again by finish).
     nonisolated func closeOnPhone(_ serial: String, _ package: String, _ handedOver: Bool) {
         let r = adb.shell(serial, 15, StatusText.command)
         let media = r.ok ? StatusText.parse(r.out).media : nil
@@ -192,7 +192,9 @@ extension Agent {
             startApp: isScreen ? nil : (s.restarted ? "+" : "") + s.package,
             maxFps: fps, videoCodec: codec, videoBitRate: Streaming.bitsPerSecond(st.rate),
             videoBufferMs: max(0, st.bufferMs), codecOptions: s.encoderOptions ? Streaming.encoderOptions : "",
-            screenOff: settings.screenOff, windowWidth: plan.windowWidth, windowHeight: plan.windowHeight,
+            // managed sleep runs the phone's panel; a window's own "screen off" would put it back on when it closes
+            screenOff: settings.screenOff && !managed(s.phoneId), windowWidth: plan.windowWidth,
+            windowHeight: plan.windowHeight,
             showFit: !isScreen, fitIsPhone: !s.follow)
     }
 
@@ -309,11 +311,13 @@ extension Agent {
             // closed here: closed on the phone too, not left in its recent apps
             if let serial = serialOf(s.phoneId) {
                 if s.package == Streaming.screen {
-                    rt.background { [self] in adb.shell(serial, 15, Companion.mirrorArgs(false)) }   // the lock back
+                    rt.background { [self] in adb.shell(serial, 15, Companion.mirrorArgs(false)) }
+                    screenSay(s.phoneId, Companion.screenDark)          // locked and dark again
                 } else if !s.reopen && s.started > 0 {
                     let handedOver = s.onPhone != nil
                     let package = s.package
                     rt.background { [self] in closeOnPhone(serial, package, handedOver) }
+                    if handedOver { screenSay(s.phoneId, Companion.screenDark) }   // it was lit for the protected video
                 }
             }
             if !sessions.keys.contains(where: { $0.phone == s.phoneId && $0.package != Streaming.screen }) {
@@ -370,7 +374,7 @@ extension Agent {
     }
 
     /// KiteOS to_phone: the app shows a protected video and Android drops our input; it goes to the phone's own
-    /// screen (the KiteOS lock out of the way), and back here when it is no longer protected.
+    /// screen (lit, to be unlocked there), and back here when it is no longer protected.
     func toPhone(_ phoneId: String, _ package: String) {
         let key = SessionKey(phoneId, package)
         guard let serial = serialOf(phoneId), let s = sessions[key], s.onPhone == nil, !s.handing else { return }
@@ -384,15 +388,18 @@ extension Agent {
             }
             adb.shell(serial, 10, Companion.mirrorArgs(true))
             adb.shell(serial, 15, "input keyevent KEYCODE_WAKEUP; am display move-stack \(w.task) 0")
-            rt.post { [self] in onPhoneNow(s, w.task, w.display) }
+            rt.post { [self] in
+                screenSay(phoneId, Companion.screenLight)      // the owner must see it there
+                onPhoneNow(s, w.task, w.display)
+            }
         }
     }
 
     func onPhoneNow(_ s: Session, _ task: Int, _ display: Int) {
         s.handing = false
         s.onPhone = OnPhone(task: task, display: display, since: rt.now)
-        say("info", "\(s.label) is showing a protected video, which cannot be shown here: carry on on your " +
-                    "phone. It comes back here when the next video can be.", notify: true)
+        say("info", "\(s.label) is showing a protected video, which cannot be shown here: unlock your phone " +
+                    "and carry on there. It comes back here when the next video can be.", notify: true)
         _ = later(Agent.onPhoneCheck) { [weak self] in self?.checkOnPhone(s) ?? false }
     }
 
@@ -417,6 +424,7 @@ extension Agent {
             adb.shell(serial, 15, "am display move-stack \(on.task) \(on.display)")
             adb.shell(serial, 10, Companion.mirrorArgs(false))
             rt.post { [self] in
+                screenSay(s.phoneId, Companion.screenDark)     // back here: locked and dark again
                 if s.onPhone == nil {
                     s.handing = false
                     return
