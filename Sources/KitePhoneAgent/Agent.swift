@@ -522,6 +522,17 @@ public final class Agent: PhoneAgent {
         return keep ? "phone" : "window"
     }
 
+    /// KiteOS QualityMenu: the window's picture quality menu (the title bar's quality button); a step chosen there
+    /// reopens the window at it.
+    func qualityMenuChecked(_ phoneId: String, _ package: String) throws {
+        touch()
+        try needPhone(phoneId)
+        guard let s = sessions[SessionKey(phoneId, package)], let frame = s.frame else {
+            throw PhoneError("NotOpen", "That app is not open.")
+        }
+        frame.showQualityMenu()
+    }
+
     public func mediaKey(phoneId: String, key: String) { reporting { try mediaKeyChecked(phoneId, key) } }
 
     func mediaKeyChecked(_ phoneId: String, _ key: String) throws {

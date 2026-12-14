@@ -103,6 +103,9 @@ final class WindowApp: NSObject, NSApplicationDelegate {
             bringForward()
         case .setFit(let b):
             frame?.setFit(b)
+        case .qualityMenu:
+            bringForward()
+            frame?.showQualityMenu()
         case .close, .quit:
             Log.write("window", "\(appId): told to \(c == .close ? "close" : "quit")")
             quit(tidy: true)
@@ -116,6 +119,7 @@ final class WindowApp: NSObject, NSApplicationDelegate {
         f.onStarted = { [weak self] in self?.line?.send(.started) }
         f.onFps = { [weak self] n in self?.line?.send(.fps(n)) }
         f.onFitPressed = { [weak self] in self?.line?.send(.fitPressed) }
+        f.onQualityChosen = { [weak self] q in self?.line?.send(.quality(q)) }
         f.onDisplayId = { [weak self] n in self?.line?.send(.displayId(n)) }
         f.onEnded = { [weak self] end in
             guard let self else { return }

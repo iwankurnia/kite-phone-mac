@@ -262,6 +262,7 @@ public final class SocketServer {
         case "MirrorScreen": try await agent.mirrorScreen(phoneId: try S.str(a, 0, "phone"))
         case "MediaKey": try agent.mediaKeyChecked(try S.str(a, 0, "phone"), try S.str(a, 1, "key"))
         case "ToggleFit": return (.string(try agent.toggleFitChecked(try S.str(a, 0, "phone"), try S.str(a, 1, "package"))), false)
+        case "QualityMenu": try agent.qualityMenuChecked(try S.str(a, 0, "phone"), try S.str(a, 1, "package"))
         case "SetRinger": try agent.setRingerChecked(try S.str(a, 0, "phone"), try S.str(a, 1, "mode"))
         case "SetVolume": try agent.setVolumeChecked(try S.str(a, 0, "phone"), try S.int(a, 1, "level"))
         case "SetActivePhone": try agent.setActivePhoneChecked(try S.str(a, 0, "phone"))

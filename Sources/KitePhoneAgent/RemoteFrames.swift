@@ -226,6 +226,7 @@ final class RemoteFrame: AppFrame {
     var onFps: (@MainActor (Int) -> Void)?
     var onEnded: (@MainActor (StreamEnd) -> Void)?
     var onFitPressed: (@MainActor () -> Void)?
+    var onQualityChosen: (@MainActor (Int) -> Void)?
     var onDisplayId: (@MainActor (Int) -> Void)?
 
     init(request: StreamRequest, owner: RemoteFrames) {
@@ -271,9 +272,15 @@ final class RemoteFrame: AppFrame {
         channel?.send(.setFit(fitIsPhone))
     }
 
+    func showQualityMenu() {
+        guard !closed, let channel else { return }
+        NSApp?.yieldActivation(toApplicationWithBundleIdentifier: bundleId)
+        channel.send(.qualityMenu)
+    }
+
     /// The agent opened another window for this app: this one is no longer its.
     func detach() {
-        onStarted = nil; onFps = nil; onEnded = nil; onFitPressed = nil; onDisplayId = nil
+        onStarted = nil; onFps = nil; onEnded = nil; onFitPressed = nil; onQualityChosen = nil; onDisplayId = nil
         close()
     }
 
@@ -315,6 +322,7 @@ final class RemoteFrame: AppFrame {
             onStarted?()
         case .fps(let n): onFps?(n)
         case .fitPressed: onFitPressed?()
+        case .quality(let n): onQualityChosen?(n)
         case .displayId(let n): onDisplayId?(n)
         case .ended(.closedByUser):
             closed = true

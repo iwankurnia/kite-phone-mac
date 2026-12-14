@@ -75,6 +75,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     var onFps: (@MainActor (Int) -> Void)?
     var onEnded: (@MainActor (StreamEnd) -> Void)?
     var onFitPressed: (@MainActor () -> Void)?
+    var onQualityChosen: (@MainActor (Int) -> Void)?
     var onDisplayId: (@MainActor (Int) -> Void)?
 
     init(request: StreamRequest, screen: NSScreen?) {
@@ -107,10 +108,12 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         bar.fit.target = self; bar.fit.action = #selector(fitPressed)
         bar.full.target = self; bar.full.action = #selector(fullPressed)
         bar.keys.target = self; bar.keys.action = #selector(keysPressed)
+        bar.quality.target = self; bar.quality.action = #selector(qualityPressed)
         splash.close.target = self; splash.close.action = #selector(closeByUser)
         applyTitle()
         bar.showsFit = request.showFit
         showFit()
+        showQuality()
         measureBar()
         place(on: screen)
         loadKeys()
@@ -205,6 +208,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         bar.showsFit = request.showFit
         applyTitle()
         showFit()
+        showQuality()
         let minW = request.flex ? Self.minFollowWidth : Self.minPhoneWidth
         window.contentMinSize = NSSize(width: minW, height: barHeight + 160)
         loadKeys()
@@ -304,6 +308,42 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         onFitPressed?()
     }
 
+    private func showQuality() {
+        bar.quality.toolTip = "Picture quality: \(request.quality) %"
+        bar.quality.setAccessibilityLabel(bar.quality.toolTip)
+    }
+
+    @objc private func qualityPressed() {
+        showQualityMenu()
+    }
+
+    /// KiteOS quality_menu: "Picture quality", then the steps with the window's own ticked; another step goes to
+    /// the agent, which opens the window again at it (about a second).
+    func showQualityMenu() {
+        guard !closed else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let head = NSMenuItem(title: "Picture quality", action: nil, keyEquivalent: "")
+        head.isEnabled = false
+        menu.addItem(head)
+        for q in PhoneResolution.qualitySteps {
+            let item = NSMenuItem(title: "\(q) %", action: #selector(qualityItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = q
+            item.state = q == request.quality ? .on : .off
+            menu.addItem(item)
+        }
+        let b = bar.quality
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: b.isFlipped ? b.bounds.height + 4 : -4), in: b)
+        window.makeFirstResponder(picture)
+    }
+
+    @objc private func qualityItem(_ item: NSMenuItem) {
+        guard item.tag != request.quality, PhoneResolution.isStep(item.tag) else { return }
+        Log.write("stream", "\(request.appId): picture quality \(item.tag) %")
+        onQualityChosen?(item.tag)
+    }
+
     @objc private func fullPressed() {
         window.toggleFullScreen(nil)
     }
@@ -390,11 +430,11 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         }
     }
 
-    /// RESIZE_DISPLAY with the picture area in pixels (points × the screen's scale × PhoneResolution's share).
+    /// RESIZE_DISPLAY with the picture area in pixels (points × the screen's scale × the window's quality).
     private func sendResize() {
         resizeTimer = nil
         guard request.flex, started, let session, !closed else { return }
-        let scale = CGFloat(PhoneResolution.scale(Double(window.backingScaleFactor)))
+        let scale = CGFloat(PhoneResolution.scale(Double(window.backingScaleFactor), quality: request.quality))
         guard let px = Geometry.displayPixels(points: picture.bounds.size, scale: scale) else { return }
         if let last = lastResize, last == px { return }
         lastResize = px

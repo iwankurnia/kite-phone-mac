@@ -159,12 +159,16 @@ public struct StreamRequest: Equatable, Sendable, Codable {
     public var showFit: Bool
     /// The current fit: true = the phone's own size, false = follow the window.
     public var fitIsPhone: Bool
+    /// The window's picture quality in per cent (PhoneResolution.qualitySteps): the share of the Mac's pixels the
+    /// phone draws, also when the window is resized; the title bar's quality button ticks it.
+    public var quality: Int
 
     public init(appId: String, title: String, iconPng: String, phoneId: String, package: String?, serial: String,
                 adbPath: String, serverPath: String, serverVersion: String, adbEnvironment: [String: String],
                 displayWidth: Int, displayHeight: Int, displayDpi: Int, flex: Bool, maxSize: Int, startApp: String?,
                 maxFps: Int, videoCodec: String, videoBitRate: Int, videoBufferMs: Int, codecOptions: String,
-                screenOff: Bool, windowWidth: Int, windowHeight: Int, showFit: Bool, fitIsPhone: Bool) {
+                screenOff: Bool, windowWidth: Int, windowHeight: Int, showFit: Bool, fitIsPhone: Bool,
+                quality: Int = PhoneResolution.defaultQuality) {
         self.appId = appId; self.title = title; self.iconPng = iconPng; self.phoneId = phoneId
         self.package = package; self.serial = serial; self.adbPath = adbPath; self.serverPath = serverPath
         self.serverVersion = serverVersion; self.adbEnvironment = adbEnvironment; self.displayWidth = displayWidth
@@ -172,7 +176,7 @@ public struct StreamRequest: Equatable, Sendable, Codable {
         self.startApp = startApp; self.maxFps = maxFps; self.videoCodec = videoCodec; self.videoBitRate = videoBitRate
         self.videoBufferMs = videoBufferMs; self.codecOptions = codecOptions; self.screenOff = screenOff
         self.windowWidth = windowWidth; self.windowHeight = windowHeight; self.showFit = showFit
-        self.fitIsPhone = fitIsPhone
+        self.fitIsPhone = fitIsPhone; self.quality = quality
     }
 }
 
@@ -218,6 +222,8 @@ public protocol AppFrame: AnyObject {
     /// options, with the app force-stopped, H.265 → H.264); the splash shows again meanwhile.
     func restart(_ request: StreamRequest)
     func setFit(_ fitIsPhone: Bool)
+    /// Opens the title bar's picture quality menu (KitePhone quality APP-ID).
+    func showQualityMenu()
 
     /// The first picture is shown (KiteOS: the window took the splash's place).
     var onStarted: (@MainActor () -> Void)? { get set }
@@ -225,6 +231,9 @@ public protocol AppFrame: AnyObject {
     var onFps: (@MainActor (Int) -> Void)? { get set }
     var onEnded: (@MainActor (StreamEnd) -> Void)? { get set }
     var onFitPressed: (@MainActor () -> Void)? { get set }
+    /// A step was chosen in the picture quality menu (per cent, not the current one): the agent reopens the window
+    /// at it (KiteOS session_line QUALITY).
+    var onQualityChosen: (@MainActor (Int) -> Void)? { get set }
     /// The id of the virtual display scrcpy-server made (for the protected-video hand-over), once known;
     /// the agent may also find it with dumpsys as KiteOS does.
     var onDisplayId: (@MainActor (Int) -> Void)? { get set }

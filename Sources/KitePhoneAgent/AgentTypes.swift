@@ -39,8 +39,11 @@ final class Session {
     var encoderOptions = true
     var closing = false
     var codec: String?
-    /// Closed to open again the other way (toggleFit).
+    /// Closed to open again the other way (toggleFit, a quality step).
     var reopen = false
+    /// Its picture quality in per cent (PhoneResolution.qualitySteps); nil until its plan is made
+    /// (PhoneResolution.quality(for:) the screen). Kept when it reopens, never for the next time the app opens.
+    var pictureQuality: Int?
     /// While a protected video sends it to the phone's screen.
     var onPhone: OnPhone?
     var handing = false

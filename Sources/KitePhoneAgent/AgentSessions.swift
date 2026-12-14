@@ -67,10 +67,12 @@ extension Agent {
     }
 
     // KiteOS start_session
-    func startSession(_ phoneId: String, _ package: String, _ serial: String) {
+    /// QUALITY: the window's picture quality when it reopens (nil: the screen's default).
+    func startSession(_ phoneId: String, _ package: String, _ serial: String, quality: Int? = nil) {
         let label = reg.apps(phoneId).first { $0.package == package }?.label ?? package
         // the sound comes from a session of its own (soundOn), never a window
         let s = Session(phoneId, package, label, serial)
+        s.pictureQuality = quality
         addSession(s)
         soundOn(phoneId, serial)
         // every launch wakes the phone (it may have been put to sleep since)
@@ -166,8 +168,11 @@ extension Agent {
     func planFor(_ s: Session) -> Streaming.WindowPlan {
         let isScreen = s.package == Streaming.screen
         s.follow = !isScreen && !SettingsStore.keptPhoneSize(places.fitFile).contains(s.package)
-        return Streaming.plan(phoneScreen: reg.get(s.phoneId)?.screen, screen: frames.screen(), follow: s.follow,
-                              isScreen: isScreen)
+        let screen = frames.screen()
+        let quality = s.pictureQuality ?? PhoneResolution.quality(for: screen.scale)
+        s.pictureQuality = quality
+        return Streaming.plan(phoneScreen: reg.get(s.phoneId)?.screen, screen: screen, follow: s.follow,
+                              isScreen: isScreen, quality: quality)
     }
 
     /// The StreamRequest: KiteOS sessions.scrcpy_args / mirror_args, as fields.
@@ -195,7 +200,8 @@ extension Agent {
             // managed sleep runs the phone's panel; a window's own "screen off" would put it back on when it closes
             screenOff: settings.screenOff && !managed(s.phoneId), windowWidth: plan.windowWidth,
             windowHeight: plan.windowHeight,
-            showFit: !isScreen, fitIsPhone: !s.follow)
+            showFit: !isScreen, fitIsPhone: !s.follow,
+            quality: s.pictureQuality ?? PhoneResolution.defaultQuality)
     }
 
     // KiteOS spawn
@@ -230,6 +236,10 @@ extension Agent {
             s.fpsAt = self.rt.now
         }
         frame.onDisplayId = { [weak s] id in s?.displayId = id }
+        frame.onQualityChosen = { [weak self, weak s] q in
+            guard let self, let s else { return }
+            self.chooseQuality(s, q)
+        }
         frame.onFitPressed = { [weak self] in
             guard let self else { return }
             do {
@@ -301,6 +311,17 @@ extension Agent {
         }
     }
 
+    /// KiteOS session_line QUALITY: a step chosen in the window's quality menu; it reopens at it, as the fit
+    /// switch does.
+    func chooseQuality(_ s: Session, _ quality: Int) {
+        guard PhoneResolution.isStep(quality), quality != s.pictureQuality, !s.closing,
+              let now = sessions[s.key], now === s else { return }
+        Log.write("agent", "\(s.package): picture quality \(quality) %")
+        s.pictureQuality = quality
+        s.reopen = true
+        endSession(s)
+    }
+
     /// The session is over (the stream ended, or it was closed).
     func finish(_ s: Session, ok: Bool, log: String = "") {
         let key = s.key
@@ -328,7 +349,7 @@ extension Agent {
         }
         if !ok && !s.closing { say("error", "\(s.label): \(Streaming.failureReason(log))", notify: true) }
         if s.reopen && sessions[key] == nil, let again = serialOf(s.phoneId) {
-            startSession(s.phoneId, s.package, again)
+            startSession(s.phoneId, s.package, again, quality: s.pictureQuality)
         }
         touch()
         changed()

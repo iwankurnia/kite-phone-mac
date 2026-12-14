@@ -87,11 +87,11 @@ import Testing
     @Test func macWindowPlan() {
         let infinix = [1080, 2400, 420]          // 411 × 914 dp
         // a 14-inch MacBook Pro's visible frame (1512 × 944 points, Retina): the phone's width, the height that fits
-        var p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: true, isScreen: false)
+        var p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: true, isScreen: false, quality: 70)
         #expect(p == Streaming.WindowPlan(displayWidth: 576, displayHeight: 1264, displayDpi: 224, flex: true, maxSize: 1920,
                                           windowWidth: 411, windowHeight: 903))
         // room for the whole phone: its own dp height (914 points)
-        p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 2560, height: 1400, scale: 2), follow: true, isScreen: false)
+        p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 2560, height: 1400, scale: 2), follow: true, isScreen: false, quality: 70)
         #expect(p.displayHeight == 1280 && p.windowHeight == 914 && p.windowWidth == 411)
         // a small screen: not under 320 dp
         p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 800, height: 300, scale: 1), follow: true, isScreen: false)
@@ -100,16 +100,45 @@ import Testing
         p = Streaming.plan(phoneScreen: nil, screen: ScreenInfo(width: 1920, height: 1055, scale: 1), follow: true, isScreen: false)
         #expect(p.displayWidth == 360 && p.displayHeight == 640 && p.displayDpi == 160 && p.windowWidth == 360)
         // the phone's own size (the fit switch): its own display, the video scaled to the window's long side
-        p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: false, isScreen: false)
+        p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: false, isScreen: false, quality: 70)
         #expect(p.displayWidth == 1080 && p.displayHeight == 2400 && p.displayDpi == 420 && !p.flex)
         #expect(p.maxSize == 1264)                                 // 903 points × 1.4
         #expect(p.windowWidth == 406 && p.windowHeight == 903)     // KiteOS display_size at 902 points of room, to 8 px
         // the phone's own screen: display 0, scaled to the window
-        p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: true, isScreen: true)
+        p = Streaming.plan(phoneScreen: infinix, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: true, isScreen: true, quality: 70)
         #expect(p.displayWidth == 0 && p.displayHeight == 0 && !p.flex && p.maxSize > 0)
         // no phone screen read yet: still a size
-        p = Streaming.plan(phoneScreen: nil, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: true, isScreen: true)
+        p = Streaming.plan(phoneScreen: nil, screen: ScreenInfo(width: 1512, height: 944, scale: 2), follow: true, isScreen: true, quality: 70)
         #expect(p.maxSize == 896 && p.windowWidth == 360 && p.windowHeight == 640)
+    }
+
+    /// The window's picture quality (the title bar's quality button, KiteOS QUALITY_STEPS): every window opens at
+    /// 80 % (100 % on a screen at 1x); the display is that share of the Mac's pixels, the window keeps its points.
+    @Test func pictureQuality() {
+        #expect(PhoneResolution.qualitySteps == [100, 90, 80, 70, 60, 50])
+        #expect(PhoneResolution.quality(for: 2) == 80)
+        #expect(PhoneResolution.quality(for: 1) == 100)        // 80 % would be under one pixel a point
+        #expect(PhoneResolution.quality(for: 1.12) == 90)
+        #expect(PhoneResolution.scale(2) == 1.6)
+        #expect(PhoneResolution.scale(2, quality: 50) == 1.0)
+        #expect(PhoneResolution.scale(1, quality: 50) == 0.5)  // KiteOS MIN_DRAW
+        #expect(PhoneResolution.scale(1) == 1.0)
+        #expect(PhoneResolution.isStep(60) && !PhoneResolution.isStep(65))
+        let infinix = [1080, 2400, 420]
+        let mbp = ScreenInfo(width: 1512, height: 944, scale: 2)
+        var p = Streaming.plan(phoneScreen: infinix, screen: mbp, follow: true, isScreen: false)
+        #expect(p == Streaming.WindowPlan(displayWidth: 656, displayHeight: 1440, displayDpi: 256, flex: true, maxSize: 1920,
+                                          windowWidth: 410, windowHeight: 900))
+        p = Streaming.plan(phoneScreen: infinix, screen: mbp, follow: true, isScreen: false, quality: 50)
+        #expect(p.displayWidth == 408 && p.displayHeight == 904 && p.displayDpi == 160 && p.windowWidth == 408)
+        p = Streaming.plan(phoneScreen: infinix, screen: mbp, follow: false, isScreen: false)
+        #expect(p.displayWidth == 1080 && p.maxSize == 1440 && p.windowHeight == 900)
+        // a screen at 1x: 100 % by default; 50 % draws half a pixel a point, the window the same size
+        let flat = ScreenInfo(width: 1920, height: 1055, scale: 1)
+        p = Streaming.plan(phoneScreen: infinix, screen: flat, follow: true, isScreen: false)
+        #expect(p.displayWidth == 408 && p.displayHeight == 912 && p.displayDpi == 160)
+        p = Streaming.plan(phoneScreen: infinix, screen: flat, follow: true, isScreen: false, quality: 50)
+        #expect(p.displayWidth == 208 && p.displayHeight == 456 && p.displayDpi == 80 && p.windowHeight == 912)
     }
 
     @Test func codecFromThePhonesEncoders() {

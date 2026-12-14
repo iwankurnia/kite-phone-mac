@@ -388,13 +388,17 @@ enum LauncherFixture {
 @Suite struct FrameWireTests {
     @Test func commandsRoundTrip() {
         let r = LauncherFixture.request("p1", "com.a")
-        for c: FrameWire.Command in [.open(r), .restart(r), .activate, .close, .setFit(true), .setFit(false), .quit] {
+        for c: FrameWire.Command in [.open(r), .restart(r), .activate, .close, .setFit(true), .setFit(false), .qualityMenu, .quit] {
             let line = FrameWire.encode(c)
             #expect(!line.contains("\n"))
             #expect(FrameWire.decodeCommand(line) == c)
         }
         #expect(FrameWire.encode(.activate) == #"{"frame":"activate"}"#)
         #expect(FrameWire.encode(.setFit(true)) == #"{"fit":true,"frame":"setFit"}"#)
+        #expect(FrameWire.encode(.qualityMenu) == #"{"frame":"qualityMenu"}"#)
+        var sixty = r
+        sixty.quality = 60
+        #expect(FrameWire.decodeCommand(FrameWire.encode(.open(sixty))) == .open(sixty))   // the window's quality travels
         #expect(FrameWire.decodeCommand(#"{"frame":"open"}"#) == nil)          // no request
         #expect(FrameWire.decodeCommand("nonsense") == nil)
         #expect(FrameWire.decodeCommand(#"{"frame":"explode"}"#) == nil)
@@ -406,7 +410,7 @@ enum LauncherFixture {
     }
 
     @Test func eventsRoundTrip() {
-        let events: [FrameWire.Event] = [.started, .fps(57), .fitPressed, .displayId(4), .ended(.closedByUser),
+        let events: [FrameWire.Event] = [.started, .fps(57), .fitPressed, .quality(60), .displayId(4), .ended(.closedByUser),
                                          .ended(.ended(log: "ERROR: x\nline 2", started: true)),
                                          .ended(.ended(log: "", started: false))]
         for e in events {
@@ -417,6 +421,8 @@ enum LauncherFixture {
         #expect(FrameWire.decodeEvent(#"{"frame":"ended","closedByUser":true}"#) == .ended(.closedByUser))
         #expect(FrameWire.decodeEvent(#"{"frame":"ended","log":"x","pictureShown":true}"#) == .ended(.ended(log: "x", started: true)))
         #expect(FrameWire.decodeEvent(#"{"frame":"fps"}"#) == nil)
+        #expect(FrameWire.encode(.quality(60)) == #"{"frame":"quality","n":60}"#)
+        #expect(FrameWire.decodeEvent(#"{"frame":"quality"}"#) == nil)
     }
 
     @Test func helloIsTheSocketsFrameMethod() {

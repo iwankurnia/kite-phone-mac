@@ -34,12 +34,17 @@ enum Streaming {
     static func pyRound(_ x: Double) -> Int { Int(x.rounded(.toNearestOrEven)) }
 
     private static func clampScale(_ scale: Double) -> Double { min(max(scale <= 0 ? 1.0 : scale, 1.0), 4.0) }
+    /// The pixels a point a display may be drawn at: down to PhoneResolution.minDraw (KiteOS MIN_DRAW: a low
+    /// picture quality on a screen at 1x).
+    private static func clampDraw(_ scale: Double) -> Double {
+        min(max(scale <= 0 ? 1.0 : scale, PhoneResolution.minDraw), 4.0)
+    }
 
     /// KiteOS sessions.display_size: the phone's dp shape, as tall as ROOM allows (one dp at most one point, never
     /// under 0.6), shown pixel for pixel at SCALE. Multiples of 8.
     static func displaySize(_ scale: Double = 1.0, _ room: Double? = nil, _ phone: (w: Int, h: Int)? = nil,
                             _ titleRoom: Double = titleRoom) -> String {
-        let scale = clampScale(scale)
+        let scale = clampDraw(scale)
         let (wDp, hDp) = phone ?? phoneDp
         var k = 1.0
         if let r = room, r != 0 { k = min(1.0, max(0.6, (r - titleRoom) / Double(hDp))) }
@@ -67,7 +72,7 @@ enum Streaming {
     /// allows (not under 320 dp), multiples of 8.
     static func followDisplay(_ scale: Double = 1.0, _ room: Double? = nil, _ phone: (w: Int, h: Int)? = nil,
                               _ titleRoom: Double = titleRoom) -> String {
-        let scale = clampScale(scale)
+        let scale = clampDraw(scale)
         var (wDp, hDp) = phone ?? phoneDp
         if let r = room, r != 0 { hDp = min(hDp, max(320, Int(r - titleRoom))) }
         func px(_ dp: Int) -> Int { max(8, pyRound(Double(dp) * scale / 8.0) * 8) }
@@ -78,7 +83,7 @@ enum Streaming {
     static func windowPoints(_ scale: Double = 1.0, _ room: Double? = nil, _ phone: (w: Int, h: Int)? = nil,
                              follow: Bool = false, titleRoom: Double = titleRoom) -> (w: Int, h: Int) {
         let size = pixels(follow ? followDisplay(scale, room, phone, titleRoom) : displaySize(scale, room, phone, titleRoom))
-        let s = clampScale(scale)
+        let s = clampDraw(scale)
         return (pyRound(Double(size.w) / s), pyRound(Double(size.h) / s))
     }
 
@@ -106,7 +111,7 @@ enum Streaming {
         var windowHeight: Int
     }
 
-    /// On the Mac one Android dp is one point; "pixels" below are PhoneResolution's share of the Mac's own. Follow (KiteOS follow_display): the virtual display is the window's
+    /// On the Mac one Android dp is one point; "pixels" below are the window's quality of the Mac's own. Follow (KiteOS follow_display): the virtual display is the window's
     /// points × the backing scale in pixels, at dpi 160 × scale, the phone's width in dp and a height limited by the
     /// visible frame less the title bar (320 dp at least), resized with the window (flex). Phone size (the fit
     /// switch): the phone's own w×h/dpi, the video scaled to the window's long side in pixels (max_size), no flex.
@@ -117,8 +122,10 @@ enum Streaming {
     /// 1920 is scrcpy's own advice when an encoder refuses a size (doc/video.md, "-m1920").
     static let flexMaxSize = PhoneResolution.maxSide
 
-    static func plan(phoneScreen: [Int]?, screen: ScreenInfo, follow: Bool, isScreen: Bool) -> WindowPlan {
-        let scale = PhoneResolution.scale(clampScale(screen.scale))   // the phone draws at 70 % (points stay)
+    /// QUALITY: the window's picture quality in per cent (PhoneResolution.quality(for:) the screen when nil).
+    static func plan(phoneScreen: [Int]?, screen: ScreenInfo, follow: Bool, isScreen: Bool, quality: Int? = nil) -> WindowPlan {
+        // the phone draws the window's quality of the Mac's pixels (points stay)
+        let scale = PhoneResolution.scale(clampScale(screen.scale), quality: quality)
         let room: Double? = screen.height > 0 ? Double(screen.height) : nil
         let (size, window) = newDisplay(phoneScreen, scale, room, follow: follow && !isScreen, titleRoom: titleRoomMac)
         let px = window ?? pixels(size)

@@ -204,7 +204,9 @@ final class FakeFrame: AppFrame {
     var onFps: (@MainActor (Int) -> Void)?
     var onEnded: (@MainActor (StreamEnd) -> Void)?
     var onFitPressed: (@MainActor () -> Void)?
+    var onQualityChosen: (@MainActor (Int) -> Void)?
     var onDisplayId: (@MainActor (Int) -> Void)?
+    var qualityMenus = 0
 
     init(_ request: StreamRequest) {
         appId = request.appId
@@ -218,6 +220,7 @@ final class FakeFrame: AppFrame {
         self.request = request
     }
     func setFit(_ fitIsPhone: Bool) { fit = fitIsPhone }
+    func showQualityMenu() { qualityMenus += 1 }
 
     func userCloses() {
         closed = true
@@ -226,6 +229,7 @@ final class FakeFrame: AppFrame {
 
     func ends(_ log: String = "", started: Bool = false) { onEnded?(.ended(log: log, started: started)) }
     func pressFit() { onFitPressed?() }
+    func chooseQuality(_ q: Int) { onQualityChosen?(q) }
 }
 
 @MainActor

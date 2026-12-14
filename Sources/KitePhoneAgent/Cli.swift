@@ -28,6 +28,8 @@ public enum Cli {
           keys                                 what the keys do in a phone app's window
           fit APP-ID                           switch an app between following its window and the phone's
                                                own size (APP-ID: phone.<phone>.<package>)
+          quality APP-ID                       that window's picture quality menu (the title bar's quality
+                                               button; that window only)
           set SETTING on|off                   screen-off, sound, prefer-cable, link, notifications,
                                                clipboard, vibrate, start-at-login
           show                                 the Phone window
@@ -153,6 +155,11 @@ public enum Cli {
                 throw CliError("KitePhone fit phone.<phone>.<package>", 2)
             }
             out(str(try client.call("ToggleFit", .string(phone), .string(pkg))))
+        case "quality":
+            guard rest.count == 1, let (phone, pkg) = parseAppId(rest[0]) else {
+                throw CliError("KitePhone quality phone.<phone>.<package>", 2)
+            }
+            _ = try client.call("QualityMenu", .string(phone), .string(pkg))
         case "set":
             guard rest.count == 2, let name = settingNames.first(where: { $0.cli == rest[0] })?.name,
                   rest[1] == "on" || rest[1] == "off" else {

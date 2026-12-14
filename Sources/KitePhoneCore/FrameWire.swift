@@ -6,8 +6,9 @@
 //   helper -> app   {"method":"FrameHello","args":["<appId>","<phoneId>","<package>"]}
 //   app -> helper   {"ok":true,"result":"frame"}                     (then the line stays open both ways)
 //   app -> helper   {"frame":"open","request":{...}}   {"frame":"restart","request":{...}}   {"frame":"activate"}
-//                   {"frame":"close"}   {"frame":"setFit","fit":true}   {"frame":"quit"}
+//                   {"frame":"close"}   {"frame":"setFit","fit":true}   {"frame":"qualityMenu"}   {"frame":"quit"}
 //   helper -> app   {"frame":"started"}   {"frame":"fps","n":30}   {"frame":"fitPressed"}   {"frame":"displayId","n":3}
+//                   {"frame":"quality","n":60}
 //                   {"frame":"ended","closedByUser":true}   {"frame":"ended","log":"...","pictureShown":false}
 import Foundation
 
@@ -22,6 +23,8 @@ public enum FrameWire {
         case activate
         case close
         case setFit(Bool)
+        /// Opens the title bar's picture quality menu (KitePhone quality).
+        case qualityMenu
         /// Nothing for this window app to show (the phone is not connected, a second copy): it quits.
         case quit
     }
@@ -31,6 +34,8 @@ public enum FrameWire {
         case started
         case fps(Int)
         case fitPressed
+        /// A picture quality step chosen in the window's menu (per cent).
+        case quality(Int)
         case displayId(Int)
         case ended(StreamEnd)
     }
@@ -64,6 +69,7 @@ public enum FrameWire {
         case .activate: return text(Line(frame: "activate"))
         case .close: return text(Line(frame: "close"))
         case .setFit(let b): return text(Line(frame: "setFit", fit: b))
+        case .qualityMenu: return text(Line(frame: "qualityMenu"))
         case .quit: return text(Line(frame: "quit"))
         }
     }
@@ -76,6 +82,7 @@ public enum FrameWire {
         case "activate": return .activate
         case "close": return .close
         case "setFit": return l.fit.map { .setFit($0) }
+        case "qualityMenu": return .qualityMenu
         case "quit": return .quit
         default: return nil
         }
@@ -86,6 +93,7 @@ public enum FrameWire {
         case .started: return text(Line(frame: "started"))
         case .fps(let n): return text(Line(frame: "fps", n: n))
         case .fitPressed: return text(Line(frame: "fitPressed"))
+        case .quality(let n): return text(Line(frame: "quality", n: n))
         case .displayId(let n): return text(Line(frame: "displayId", n: n))
         case .ended(.closedByUser): return text(Line(frame: "ended", closedByUser: true))
         case .ended(.ended(let log, let shown)):
@@ -99,6 +107,7 @@ public enum FrameWire {
         case "started": return .started
         case "fps": return l.n.map { .fps($0) }
         case "fitPressed": return .fitPressed
+        case "quality": return l.n.map { .quality($0) }
         case "displayId": return l.n.map { .displayId($0) }
         case "ended":
             if l.closedByUser == true { return .ended(.closedByUser) }

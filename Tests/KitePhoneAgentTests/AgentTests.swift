@@ -487,6 +487,34 @@ import Testing
         #expect(r.frames.frames.last?.request.flex == true)
     }
 
+    @Test func qualityStepReopensTheWindowAtIt() async throws {
+        let r = Rig.connected()
+        r.agent.reg.setScreen("aq1serial", [1080, 2400, 420])
+        let a = r.agent
+        try await a.launchApp(phoneId: "aq1serial", package: "com.zhiliaoapp.musically")
+        let first = try #require(r.frames.frames.last)
+        #expect(first.request.quality == 80)                // every window opens at 80 % (a Retina screen)
+        #expect(first.request.displayDpi == 256)            // 160 × 2 × 80 %
+        try a.qualityMenuChecked("aq1serial", "com.zhiliaoapp.musically")
+        #expect(first.qualityMenus == 1)
+        // the same step, or one that is not a step: nothing happens
+        first.chooseQuality(80)
+        first.chooseQuality(65)
+        #expect(!first.closed && r.frames.frames.count == 1)
+        // 60 %: the window opens again at it
+        first.chooseQuality(60)
+        #expect(first.closed)
+        let second = try #require(r.frames.frames.last)
+        #expect(second !== first)
+        #expect(second.request.quality == 60 && second.request.displayDpi == 192)
+        #expect(!r.adb.called("am stack remove"))          // reopened: not taken off the phone's recents
+        // closed and opened again: 80 % again (that window only, not remembered for the app)
+        second.userCloses()
+        try await a.launchApp(phoneId: "aq1serial", package: "com.zhiliaoapp.musically")
+        #expect(r.frames.frames.last?.request.quality == 80)
+        #expect(throws: PhoneError.self) { try a.qualityMenuChecked("aq1serial", "com.other.app") }
+    }
+
     @Test func phoneOwnScreen() async throws {
         let r = Rig.connected()
         try await r.agent.mirrorScreen(phoneId: "aq1serial")

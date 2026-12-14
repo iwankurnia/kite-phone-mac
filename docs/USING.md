@@ -72,15 +72,20 @@ kitephone help                    # every command
 ## An app's window
 
 - **The title bar** has the Mac's close, minimise and zoom buttons, then Android's **Back**. On the right: the
-  **keyboard** button (mapped keys, below), **Fit** and **Full screen**.
+  **picture quality** gauge, the **keyboard** button (mapped keys, below), **Fit** and **Full screen**.
 - **Fit** sets how the app fits its window: **following the window** (the default: it lays out again when you
   resize it, in any shape, full screen included) or **the phone's own size** (for apps that come out too big when
   they follow it). The app reopens the new way, and KiteOS Phone remembers the choice for that app.
 - **Double-click the title bar** to fill the screen (or minimise, if that is what System Settings › Desktop & Dock
   says), as with any Mac window. **⌃⌘F** is full screen.
-- **The picture** is drawn by the phone at 70 % of the Mac's own resolution and scaled up here, which keeps the
+- **The picture** is drawn by the phone at 80 % of the Mac's own resolution and scaled up here, which keeps the
   phone's video encoder comfortable. Text is the same size as on a phone held at arm's length: one Android dp is
   one Mac point.
+- **Picture quality:** the gauge button (left of the keyboard button) opens a menu of steps, 100 % to 50 %. The
+  phone then draws that share of the Mac's pixels and the window scales it up: the layout stays the same, the
+  picture gets softer and the phone and Wi-Fi carry less. The app reopens at the step you chose (about a second).
+  It is for that window only: every app opens at **80 %** again next time (100 % on a screen that is not Retina).
+  `kitephone quality APP-ID` opens the same menu.
 - **The trackpad** scrolls one way at a time: a swipe that starts sideways stays sideways. After you lift your
   fingers the page glides a little and stops.
 
