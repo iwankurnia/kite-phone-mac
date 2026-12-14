@@ -61,7 +61,7 @@ final class Session {
     var key: SessionKey { SessionKey(phoneId, package) }
 }
 
-/// A child kept per phone (sound, events stream, clipboard bridge, logcat).
+/// A child kept per phone (sound, events stream, clipboard bridge, ScreenBridge, logcat).
 @MainActor
 final class Kept {
     let proc: ChildProcess

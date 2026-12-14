@@ -439,12 +439,15 @@ extension Agent {
         if linked[phoneId] != nil || serialOf(phoneId) == nil { return }
         linked[phoneId] = later(Agent.linkRenew) { [weak self] in self?.renewLink(phoneId) ?? false }
         _ = renewLink(phoneId)
+        // managed sleep needs the companion's service (it holds the screen while the phone is dark)
+        if companionOk.contains(phoneId), let serial = serialOf(phoneId) { screenOn(phoneId, serial) }
     }
 
-    /// Tell the companion this Mac is going (its lock closes).
+    /// Tell the companion this Mac is going (a dark phone goes to sleep for real).
     func unlink(_ phoneId: String, _ serial: String?) {
         guard let id = linked.removeValue(forKey: phoneId) else { return }
         rt.cancel(id)
+        screenOff(phoneId)
         if let serial {
             rt.background { [self] in adb.shell(serial, 5, Companion.disconnectedArgs()) }
         }
@@ -456,7 +459,7 @@ extension Agent {
         if let serial = serialOf(phoneId) {
             let streaming = sessions.keys.contains { $0.phone == phoneId }
             let args = Companion.connectedArgs(Agent.linkFor, hostName, streaming: streaming, vibrate: settings.vibrate,
-                                               wifiLink: AdbText.isWifi(serial))
+                                               wifiLink: AdbText.isWifi(serial), dark: darkPhones.contains(phoneId))
             rt.background { [self] in adb.shell(serial, 15, args) }
         }
         return true

@@ -6,8 +6,8 @@
 // and the idle check (30 s).
 //
 // Split by subject: Agent.swift (state, calls), AgentConnections.swift (adb's device list, phones, pairing, idle),
-// AgentSessions.swift (windows, sound, protected videos), AgentExtras.swift (notifications, clipboard, ringer,
-// volume), AgentStatus.swift.
+// AgentSessions.swift (windows, sound, protected videos), AgentExtras.swift (notifications, clipboard, managed
+// sleep, ringer, volume), AgentStatus.swift.
 // Threading: everything here runs on the main actor; adb work runs on rt.background in nonisolated workers that read
 // only what is shared (the registry, the boxes below) and come back with rt.post, as KiteOS's threads and idle_add.
 import Foundation
@@ -42,6 +42,8 @@ public final class Agent: PhoneAgent {
     nonisolated static let streamRestart = 30.0
     nonisolated static let notesKept = 200
     nonisolated static let clipSettle = 0.15
+    /// Managed sleep: after END the bridge has this long to put a dark phone to sleep before it is stopped.
+    nonisolated static let screenEndGrace = 1.5
 
     // ---- the world ----
     let frames: AppFrames
@@ -121,6 +123,9 @@ public final class Agent: PhoneAgent {
     var clipLast: String?
     var clipPendingText: String?
     var clipPending = 0
+    /// Managed sleep: the ScreenBridge per linked phone, and the phones it has dark now.
+    var screenBridges: [String: Kept] = [:]
+    var darkPhones = Set<String>()
     var ringerKnown: [String: String] = [:]
     var volumeKnown: [String: (level: Int, max: Int)] = [:]
 

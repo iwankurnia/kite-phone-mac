@@ -1,9 +1,10 @@
 // What the phone shares beyond its apps' windows (KiteOS kitephone/extras.py, PhoneExtras; Windows Agent/Extras.cs):
 // its notifications through the Notifier seam, the clipboard both ways through the ClipboardHost seam,
-// ring/vibrate/silent and the media volume.
+// managed sleep (ScreenBridge), ring/vibrate/silent and the media volume.
 // Battery: all of it waits for events. While the phone is connected there is one idle `adb exec-out` for the
-// companion's events and one idle `adb shell` with the clipboard bridge (with "clipboard" on); the Mac's clipboard
-// is looked at by KitePhoneMac only between clipboard.start() and stop(). Nothing runs while no phone is connected.
+// companion's events, one idle `adb shell` with the clipboard bridge (with "clipboard" on) and one with ScreenBridge
+// (managed sleep, while the companion's service is on); the Mac's clipboard is looked at by KitePhoneMac only
+// between clipboard.start() and stop(). Nothing runs while no phone is connected.
 import Foundation
 import KitePhoneCore
 
@@ -20,11 +21,14 @@ extension Agent {
         // listener allowed
         eventsOn(phoneId, serial)
         if settings.clipboard { clipOn(phoneId, serial) }
+        if linked[phoneId] != nil { screenOn(phoneId, serial) }   // linked already (the connection moved); else link()
     }
 
     func extrasMoved(_ phoneId: String, _ serial: String) {
         if let e = events[phoneId], e.serial != serial { eventsOff(phoneId) }
         if let c = clips[phoneId], c.serial != serial { clipOff(phoneId) }
+        // the new connection's bridge takes over (extrasOn)
+        if let b = screenBridges[phoneId], b.serial != serial { screenOff(phoneId, letGo: false) }
     }
 
     func extrasOff(_ phoneId: String) {
@@ -33,6 +37,7 @@ extension Agent {
         volumeKnown[phoneId] = nil
         eventsOff(phoneId)
         clipOff(phoneId)
+        screenOff(phoneId)
     }
 
     /// KiteOS extras_setting: a setting changed: at once, for the phones connected now.
@@ -276,6 +281,87 @@ extension Agent {
                 self.rt.background { _ = proc.write(line) }
             }
             return false
+        }
+    }
+
+    // ------------------------------------------------------------------ managed sleep
+    /// Managed sleep (owner, 2026-12-14; Windows Extras.cs ScreenOn): while the phone is connected it never really
+    /// sleeps. ScreenBridge, one idle `adb shell` per phone, turns every sleep Android would take (its screen
+    /// timeout, the power button) into a locked phone with its panel off that stays awake, so the windows here keep
+    /// working. To the owner it is the phone's usual screen timeout. The phone goes dark as soon as the bridge is up.
+    /// Only while the phone is linked (the companion's service is on: it holds the screen while the phone is dark).
+    func screenOn(_ phoneId: String, _ serial: String) {
+        if screenBridges[phoneId] != nil { return }
+        var entry: Kept?
+        do {
+            let proc = try rt.spawn(
+                ChildSpec(adb.path, ["-s", serial, "shell", "-T", Companion.screenCommand], adb.env, stdin: true,
+                          mergeErrors: false),
+                onLine: { [weak self] line in
+                    guard let self, let e = entry, self.screenBridges[phoneId] === e else { return }
+                    self.onScreenLine(phoneId, e, line)
+                },
+                onExit: { [weak self] _ in self?.onScreenEnd(phoneId, entry) })
+            let kept = Kept(proc, serial, rt.now)
+            entry = kept
+            screenBridges[phoneId] = kept
+        } catch {
+            log.write("screen: \(error.localizedDescription)")
+        }
+    }
+
+    /// The phone is let go: a dark phone sleeps for real (the bridge does it on END), then the bridge goes.
+    /// LET_GO false: only the bridge goes (the connection moved; the next one's bridge carries on).
+    func screenOff(_ phoneId: String, letGo: Bool = true) {
+        if letGo { darkPhones.remove(phoneId) }
+        guard let entry = screenBridges.removeValue(forKey: phoneId) else { return }
+        entry.stopping = true
+        if !letGo {
+            entry.stop()
+            return
+        }
+        // written at once (a pipe write): on the way out adb's server is stopped soon after
+        _ = entry.proc.write(Companion.screenEnd)
+        once(Agent.screenEndGrace) { entry.stop() }
+    }
+
+    /// Tell ScreenBridge DARK or LIGHT (a phone without one, or one not ready yet: nothing). A few bytes to a pipe
+    /// the bridge always reads, written here so the words arrive in the order they were said.
+    func screenSay(_ phoneId: String, _ word: String) {
+        guard let entry = screenBridges[phoneId], entry.ready else { return }
+        _ = entry.proc.write(word)
+    }
+
+    /// The phone's sleep is ScreenBridge's: a window's own "screen off" is not asked for.
+    func managed(_ phoneId: String) -> Bool { screenBridges[phoneId] != nil }
+
+    func onScreenLine(_ phoneId: String, _ entry: Kept, _ line: String) {
+        guard let what = Companion.parseScreenLine(line) else { return }
+        switch what.kind {
+        case "ready":
+            entry.ready = true
+            // dark at once when the Mac connects (owner, 2026-12-14), unless its own screen is shown here
+            if sessions[SessionKey(phoneId, Streaming.screen)] == nil { screenSay(phoneId, Companion.screenDark) }
+        case "dark":
+            if darkPhones.insert(phoneId).inserted { renewLink(phoneId) }   // the companion holds the screen while dark
+        case "light":
+            if darkPhones.remove(phoneId) != nil { renewLink(phoneId) }
+        case "error":
+            log.write("screen: \(what.value ?? "")")
+        default:
+            break
+        }
+    }
+
+    func onScreenEnd(_ phoneId: String, _ entry: Kept?) {
+        guard let entry, screenBridges[phoneId] === entry, !entry.stopping else { return }
+        screenBridges[phoneId] = nil
+        // it ended by itself with the phone still there: not dark any more, and again in a while
+        if darkPhones.remove(phoneId) != nil { renewLink(phoneId) }
+        once(Agent.streamRestart) { [weak self] in
+            guard let self, let serial = self.serialOf(phoneId), self.companionOk.contains(phoneId),
+                  self.linked[phoneId] != nil else { return }
+            self.screenOn(phoneId, serial)
         }
     }
 

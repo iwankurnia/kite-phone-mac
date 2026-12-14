@@ -77,11 +77,12 @@ enum Companion {
     static let wallpaperUri = "content://\(authority)/wallpaper"
     static let eventsUri = "content://\(authority)/events"
     static let packagesUri = "content://\(authority)/packages"
-    /// 40 (1.0.40): low-latency Wi-Fi only over Wi-Fi (wifi_link), one lock; 39: the real media volume, full while
-    /// streaming; 37: MEDIA, the media volume in hello and media events; 34: DUMP; 28: a computer's fast-charging
-    /// USB-C cable is a computer's; 27: notifications, clipboard, ringer, photos, packages; 26: the wallpaper,
-    /// MIRROR; 25: the KiteOS lock, icon bundles (Windows Companion.MinVersion, the pinned APK 1.0.40).
-    static let minVersion = 40
+    /// 42 (1.0.42): app displays kept from timing out (ScreenBridge); 41 (1.0.41): managed sleep (ScreenBridge, managed_sleep, dark); 40 (1.0.40): low-latency Wi-Fi only over
+    /// Wi-Fi (wifi_link), one lock; 39: the real media volume, full while streaming; 37: MEDIA, the media volume in
+    /// hello and media events; 34: DUMP; 28: a computer's fast-charging USB-C cable is a computer's; 27:
+    /// notifications, clipboard, ringer, photos, packages; 26: the wallpaper, MIRROR; 25: the KiteOS lock, icon
+    /// bundles (Windows Companion.MinVersion, the pinned APK 1.0.42).
+    static let minVersion = 42
     static let grant = "android.permission.WRITE_SECURE_SETTINGS"
     static let setupActivity = package + "/.SetupActivity"
     static let awakeActivity = package + "/.AwakeActivity"
@@ -101,6 +102,18 @@ enum Companion {
     static let clipCommand = "CLASSPATH=$(pm path \(package) | sed -n 's/^package://p' | head -n 1) " +
         "exec app_process / \(package).ClipBridge"
 
+    /// Managed sleep (companion 1.0.41+; Windows Companion.ScreenCommand): ScreenBridge, run as adb's shell from the
+    /// companion's APK for as long as the phone is linked. It turns every sleep Android would take into a locked,
+    /// awake phone with its panel off, so the windows here keep working.
+    static let screenCommand = "CLASSPATH=$(pm path \(package) | sed -n 's/^package://p' | head -n 1) " +
+        "exec app_process / \(package).ScreenBridge"
+    /// To ScreenBridge: lock the phone and switch its panel off now.
+    static let screenDark = "DARK\n"
+    /// To ScreenBridge: the panel on again (the owner must see the phone's own screen).
+    static let screenLight = "LIGHT\n"
+    /// To ScreenBridge: the Mac lets go: a dark phone sleeps for real, and it ends.
+    static let screenEnd = "END\n"
+
     /// KiteOS companion.read_state: all false for anything unexpected.
     static func readState(_ data: Data?) -> CompanionState {
         let o = JSONValue.parse(data)
@@ -111,15 +124,19 @@ enum Companion {
     // ---- shell words ----
     /// KiteOS companion.connected_args: this Mac (NAME) is connected for SECONDS; STREAMING: it shows the phone's
     /// apps now (media volume full meanwhile); WIFI_LINK: over Wi-Fi, not a cable (companion 1.0.40+: Wi-Fi power
-    /// saving off only while streaming over Wi-Fi).
+    /// saving off only while streaming over Wi-Fi); managed_sleep: no KiteOS lock, ScreenBridge runs the phone's
+    /// sleep instead (companion 1.0.41+); DARK: ScreenBridge has the phone dark now, so the companion holds the
+    /// screen on (Android's timeout would really sleep it).
     static func connectedArgs(_ seconds: Int, _ name: String?, streaming: Bool = false, vibrate: Bool = false,
-                              wifiLink: Bool = false) -> [String] {
+                              wifiLink: Bool = false, dark: Bool = false) -> [String] {
         ["am", "broadcast", "-a", package + ".CONNECTED", "-p", package,
          "--ei", "for", String(seconds),
          "--es", "name", Text.shellQuote((name ?? "").isEmpty ? "KiteOS" : name),
          "--ez", "streaming", streaming ? "true" : "false",
          "--ez", "wifi_link", wifiLink ? "true" : "false",
-         "--ez", "vibrate", vibrate ? "true" : "false"]
+         "--ez", "vibrate", vibrate ? "true" : "false",
+         "--ez", "managed_sleep", "true",
+         "--ez", "dark", dark ? "true" : "false"]
     }
 
     static func disconnectedArgs() -> [String] { ["am", "broadcast", "-a", package + ".DISCONNECTED", "-p", package] }
@@ -307,6 +324,20 @@ enum Companion {
             return ("clip", text.utf16.count > maxClip ? String(text.prefix(maxClip)) : text)
         }
         return nil
+    }
+
+    /// A ScreenBridge line -> ("ready", nil), ("dark", nil), ("light", nil), ("error", what) or nil for anything
+    /// else ("DEBUG ...").
+    static func parseScreenLine(_ line: String?) -> (kind: String, value: String?)? {
+        let l = (line ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch l {
+        case "READY": return ("ready", nil)
+        case "DARK": return ("dark", nil)
+        case "LIGHT": return ("light", nil)
+        default:
+            if l.hasPrefix("ERROR") { return ("error", String(l.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)) }
+            return nil
+        }
     }
 
     private static func be32(_ data: [UInt8], _ i: Int) -> Int {

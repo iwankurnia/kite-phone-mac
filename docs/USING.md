@@ -55,6 +55,10 @@ kitephone help                    # every command
 - On Wi-Fi the phone reconnects by itself whenever both are on the same network and Wireless debugging is on.
   Android switches Wireless debugging off after a restart or a Wi-Fi change on some phones. If that happens, switch
   it on again.
+- **On the phone** (the companion app's setup, opened after pairing): the KiteOS accessibility service, no battery
+  restrictions, auto-start and the **KiteOS** Quick Settings tile. Then the phone **locks and goes dark** as soon as
+  the Mac connects, and from then on sleeps as usual, but its apps keep working here (see
+  [When the phone is locked](#when-the-phone-is-locked)).
 - **The phone's apps** are in the menu-bar panel, in the Phone window and in Spotlight (⌘Space, type the app's
   name), **only while the phone is connected**: they leave Spotlight the moment the phone goes away and come back
   when it reconnects. They are not in the Apps view, so they never mix with your Mac apps.
@@ -121,7 +125,8 @@ Keys can do touches on the phone, per app: a tap, a double tap, a swipe, a hold,
 ## The rest of KiteOS Phone
 
 - **The phone's own screen:** click the phone in the Phone window (it shows your wallpaper) or open **Phone
-  screen** in the menu-bar panel: its whole screen in a window, the KiteOS lock out of the way until you close it.
+  screen** in the menu-bar panel: its whole screen in a window. A locked phone shows its lock screen there, and you
+  can unlock it in the window while the phone itself stays dark; closing the window locks it again.
 - **The menu bar:** the phone icon shows how the phone is connected and how quickly it answers ("19 ms"; "USB" on a
   cable). Click it for the phone's status, what is playing, the **Phone link** switch, the open windows, your
   phones, **Apps on <phone>** with a search field, and **Open Phone**. Right-click it for a short menu.
@@ -129,7 +134,8 @@ Keys can do touches on the phone, per app: a tap, a double tap, a swipe, a hold,
   play/pause, next and the phone's media volume. The phone's sound plays on the Mac for the whole connection
   (**Play the phone's sound here**).
 - **Protected videos** (DRM) are black on a computer and Android refuses input to them; the app then moves to the
-  phone's own screen so you can carry on there, and comes back here when the next video can be shown.
+  phone's own screen so you can unlock the phone and carry on there, and comes back here when the next video can be
+  shown.
 - **The phone's status** is beside its name in the Phone window and at the top of the menu-bar panel (only while
   it is connected): Wi-Fi, mobile network and battery as in Android's status bar, and how quickly the phone
   answers. It is read from the phone only while one of the two is open.
@@ -174,7 +180,8 @@ Open the Phone window and click **Phone settings**.
   so you can unplug it.
 - **Turn off the phone's screen:** the phone's own screen goes dark while its apps are open here. The apps keep
   running and the windows keep working. This saves the phone's battery. From Terminal:
-  `kitephone set screen-off on`.
+  `kitephone set screen-off on`. With the companion 1.0.42 or newer the phone is dark anyway (see
+  [When the phone is locked](#when-the-phone-is-locked)), and this matters only before its setup is finished.
 - **Play the phone's sound here:** the phone's sound plays on the Mac for the whole connection. Turn it off to keep
   the sound on the phone. From Terminal: `kitephone set sound off`.
 - **Shared with this computer:** **Phone notifications**, **Share the clipboard** and **Vibrate while connected**
@@ -187,16 +194,20 @@ Open the Phone window and click **Phone settings**.
 
 ## When the phone is locked
 
-You can leave the phone locked while you use its apps here. While windows are open, the KiteOS companion app on
-the phone shows a black screen over the lock screen that says the apps are open on your computer. It keeps the
-phone from falling asleep: a sleeping phone switches every display off, and the windows here would go black.
+While the Mac is connected, the phone looks and behaves as usual: it goes dark after its own screen timeout, the
+power button switches it off and on, and it is locked with your PIN, pattern or fingerprint. But it never really
+sleeps: KiteOS Phone switches its screen off and keeps it awake underneath, because a sleeping phone switches
+every display off and its apps' windows here would go black. This needs the companion 1.0.42 or newer (KiteOS
+Phone installs it on the phone by itself) and its accessibility service on.
 
-- It unlocks nothing. Press **Back** on the phone and the lock screen is there as before.
-- After you press Back, KiteOS Phone leaves the phone alone. If it then falls asleep, the windows go black until
-  you wake it or open another app from the Mac.
-- It goes away when you close the last window. If the Mac goes away (lid closed, cable pulled), it goes away by
-  itself within 5 minutes.
-- With **Turn off the phone's screen** on, the phone's screen stays dark the whole time.
+- **When the Mac connects** the phone locks and goes dark at once.
+- **The power button** on the dark phone shows the lock screen, as always; pressed again, or left alone until the
+  screen timeout, it goes dark and locked again. Each time it goes dark the windows here pause for about half a
+  second.
+- **The phone's own screen** in a window here shows the lock screen and works while the phone stays dark.
+- **A protected video** moved to the phone lights its screen; it goes dark again when the video comes back here.
+- **When the Mac lets go of the phone or goes away** (**Phone link** off, KiteOS Phone quit, the cable pulled) the
+  phone goes to sleep for real, locked.
 
 **After the phone restarts, unlock it once.** Until the first unlock Android runs no ordinary app, so a window
 would stay empty. KiteOS Phone tells you when that is the case.
@@ -208,15 +219,15 @@ would stay empty. KiteOS Phone tells you when that is the case.
   connected a few idle processes wait for its notifications and the two clipboards; the Mac's clipboard is looked
   at twice a second only while the phone is connected. Each open window costs about as much as a video playing
   (decoded in hardware). In Low Power Mode the windows run at a lower frame rate and quality.
-- **Phone:** each open window encodes video, and the screen stays awake while windows are open. The notification
-  listener and the clipboard bridge only wait. Turn on **Turn off the phone's screen** to save the phone's battery.
+- **Phone:** each open window encodes video. While the Mac is connected the phone stays awake with its screen
+  off (see [When the phone is locked](#when-the-phone-is-locked)); the notification listener, the clipboard bridge
+  and the screen's bridge only wait.
 
 ## Known limits
 
 - One phone connected at a time (several can be paired).
 - Android Studio's own adb takes a USB phone away from KiteOS Phone while it runs (KiteOS Phone's adb uses its own
   port, 5039, so Wi-Fi phones are not disturbed).
-- The phone's power button puts it to sleep, and the windows go black until you wake it.
 - Notifications that arrived while KiteOS Phone was not running cannot be acted on from the Mac's Notification
   Centre after it starts again; they are cleared when it starts.
 - macOS's Apps view (the old Launchpad) cannot have a section of its own, so phone apps are in the menu-bar panel

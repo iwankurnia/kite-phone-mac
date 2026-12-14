@@ -8,6 +8,88 @@ import Testing
 @testable import KitePhoneAgent
 
 @MainActor @Suite struct AgentTests {
+    @Test func managedSleepBridge() throws {
+        // owner, 2026-12-14: connected, the phone never really sleeps; ScreenBridge darkens it on connect, the
+        // companion holds the screen only while it is dark, and a dark phone sleeps for real when let go
+        let r = Rig()
+        r.adb.props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""]
+        r.adb.answers["shell pm list packages --show-versioncode"] =
+            AdbResult(0, "package:\(Companion.package) versionCode:\(Companion.minVersion)\n")
+        r.agent.onDevices([Rig.dev("AQ1")])
+        #expect(r.rt.running("ScreenBridge").isEmpty, "not before the companion's service is on")
+        r.adb.reads[Companion.stateUri] = Data(#"{"lock":true,"auto_connect":true}"#.utf8)
+        r.rt.fire(Agent.linkRenew)                                         // asked again: linked now
+        #expect(r.rt.running("ScreenBridge").count == 1)
+        let bridge = try #require(r.rt.running("ScreenBridge").first)
+        #expect(bridge.args.hasPrefix("-s AQ1 shell -T ") && bridge.args.contains("app_process"))
+        #expect(bridge.spec.stdin)
+        #expect(r.adb.called("--ez managed_sleep true --ez dark false"))
+        bridge.line("READY")
+        #expect(bridge.written == [Companion.screenDark])                  // dark at once on connect
+        #expect(r.agent.managed("aq1serial"))
+        bridge.line("DARK")
+        #expect(r.adb.called("--ez dark true"), "the companion holds the screen while dark")
+        let lit = r.adb.calls.filter { $0.contains("--ez dark false") }.count
+        bridge.line("LIGHT")                                               // the power button on the dark phone
+        #expect(r.adb.calls.filter { $0.contains("--ez dark false") }.count == lit + 1, "lit: the phone is Android's")
+        bridge.line("ERROR panel nope")                                    // logged, nothing else
+        bridge.line("DEBUG display on=true")
+        #expect(bridge.written == [Companion.screenDark])
+        r.agent.onDevices([])                                              // the phone went
+        #expect(bridge.written.last == Companion.screenEnd)
+        #expect(!r.agent.managed("aq1serial") && !bridge.stopped)
+        r.rt.fire(Agent.screenEndGrace)                                    // time to sleep for real, then it goes
+        #expect(bridge.stopped)
+    }
+
+    @Test func managedSleepMovesWithTheConnectionAndComesBack() throws {
+        let r = Rig.linked("192.168.1.5:4000")
+        r.adb.props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""]
+        let first = try #require(r.rt.running("ScreenBridge").first)
+        #expect(first.args.hasPrefix("-s 192.168.1.5:4000 "))
+        first.line("READY")
+        first.line("DARK")
+        r.agent.onDevices([Rig.dev("192.168.1.5:4000"), Rig.dev("AQ1")])   // plugged in: the connection moves
+        #expect(first.stopped && !first.written.contains(Companion.screenEnd), "moved, not let go: no END")
+        let second = try #require(r.rt.running("ScreenBridge").first)
+        #expect(second !== first && second.args.hasPrefix("-s AQ1 "))
+        #expect(r.agent.darkPhones.contains("aq1serial"))
+        // it ended by itself with the phone still there: not dark any more, and again after a while
+        second.end(1)
+        #expect(!r.agent.managed("aq1serial") && !r.agent.darkPhones.contains("aq1serial"))
+        #expect(r.rt.running("ScreenBridge").filter { $0 !== first && $0 !== second }.isEmpty)
+        r.rt.fire(Agent.streamRestart)
+        #expect(r.rt.running("ScreenBridge").filter { $0 !== first && $0 !== second }.count == 1)
+        r.agent.shutdown()
+    }
+
+    @Test func managedSleepAroundTheWindows() async throws {
+        let r = Rig.linked()
+        let bridge = try #require(r.rt.running("ScreenBridge").first)
+        try r.agent.setSetting("screen_off", true)
+        try await r.agent.mirrorScreen(phoneId: "aq1serial")
+        bridge.line("READY")                                  // its own screen is shown here: not dark at once
+        #expect(bridge.written.isEmpty)
+        #expect(r.frames.opened.last?.screenOff == false)     // the panel is ScreenBridge's, not the window's
+        r.agent.closeApp(phoneId: "aq1serial", package: "screen")
+        #expect(bridge.written == [Companion.screenDark])     // locked and dark again
+        // a protected video goes to the phone's own screen (lit) and comes back (dark)
+        try await r.agent.launchApp(phoneId: "aq1serial", package: "com.ss.android.ugc.trill")
+        #expect(r.frames.opened.last?.screenOff == false)
+        let logcat = try #require(r.rt.running("logcat").first)
+        r.adb.answers["shell dumpsys input"] = AdbResult(0, Fixture.text("dumpsys-input-protected.txt"))
+        let drop = "W/InputDispatcher( 2666): Dropping MOTION event targeting f9af83d com.ss.android.ugc.trill/com.ss.android.ugc.aweme.splash.SplashActivity as requested by the input configuration {DROP_INPUT | SENSITIVE_FOR_PRIVACY}"
+        logcat.line(drop)                     // the first line is an old one (-T 1)
+        logcat.line(drop)
+        #expect(bridge.written.last == Companion.screenLight)
+        r.adb.answers["shell dumpsys input"] = AdbResult(0, Fixture.text("dumpsys-input-protected.txt")
+            .replacingOccurrences(of: "DROP_INPUT | SENSITIVE_FOR_PRIVACY", with: "0x0"))
+        r.rt.fire(Agent.onPhoneCheck)
+        #expect(bridge.written == [Companion.screenDark, Companion.screenLight, Companion.screenDark])
+        r.agent.shutdown()
+        #expect(bridge.written.last == Companion.screenEnd)
+    }
+
     @Test func secondPhoneIsPairedButNotTakenIntoUse() {
         // owner, 2026-12-08: several phones, one connected at a time
         let r = Rig()
@@ -183,7 +265,7 @@ import Testing
         r.adb.mdnsList = [MdnsService("kiteos-abc", "_adb-tls-pairing._tcp", "192.168.1.5:37000"),
                           MdnsService("adb-AQ1-xyz", "_adb-tls-connect._tcp", "192.168.1.5:41000")]
         r.adb.pairAnswer = "adb-AQ1-xyz"
-        r.adb.answers["shell pm list packages --show-versioncode"] = AdbResult(0, "package:org.kiteos.phone.companion versionCode:40\n")
+        r.adb.answers["shell pm list packages --show-versioncode"] = AdbResult(0, "package:org.kiteos.phone.companion versionCode:\(Companion.minVersion)\n")
         a.pairWorker("kiteos-abc", "secret12", run)
         #expect(r.adb.called("pair 192.168.1.5:37000 secret12"))
         #expect(r.adb.connected == ["192.168.1.5:41000"])
@@ -296,7 +378,7 @@ import Testing
     @Test func appsReadFromTheCompanionWithIcons() throws {
         let r = Rig()
         r.adb.props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""]
-        r.adb.answers["shell pm list packages --show-versioncode"] = AdbResult(0, "package:org.kiteos.phone.companion versionCode:40\n")
+        r.adb.answers["shell pm list packages --show-versioncode"] = AdbResult(0, "package:org.kiteos.phone.companion versionCode:\(Companion.minVersion)\n")
         r.adb.reads[Companion.catalogUri] = Data(#"{"version":1,"apps":[{"package":"com.whatsapp","label":"WhatsApp","icon_hash":"h1"}]}"#.utf8)
         let png = Data(Companion.pngMagic + [UInt8](repeating: 1, count: 20))
         var bundle = Data([0, 0, 0, 12]) + Data("com.whatsapp".utf8)
@@ -519,7 +601,7 @@ import Testing
     @Test func clipboardBothWays() throws {
         let r = Rig()
         r.adb.props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""]
-        r.adb.answers["shell pm list packages --show-versioncode"] = AdbResult(0, "package:org.kiteos.phone.companion versionCode:40\n")
+        r.adb.answers["shell pm list packages --show-versioncode"] = AdbResult(0, "package:org.kiteos.phone.companion versionCode:\(Companion.minVersion)\n")
         r.agent.start()
         r.agent.onDevices([Rig.dev("AQ1")])
         let bridge = try #require(r.rt.running(Companion.clipCommand).first)
@@ -634,6 +716,18 @@ import Testing
 }
 
 extension Rig {
+    /// A rig with one phone connected (USB by default) whose companion is new enough with its service on: linked,
+    /// so managed sleep runs (one ScreenBridge).
+    static func linked(_ serial: String = "AQ1") -> Rig {
+        let r = Rig()
+        r.adb.props[serial] = ["AQ1SERIAL", "SH-M30", "17", ""]
+        r.adb.answers["shell pm list packages --show-versioncode"] =
+            AdbResult(0, "package:\(Companion.package) versionCode:\(Companion.minVersion)\n")
+        r.adb.reads[Companion.stateUri] = Data(#"{"lock":true,"auto_connect":true}"#.utf8)
+        r.agent.onDevices([dev(serial)])
+        return r
+    }
+
     /// The Reconnect button's words when the phone stays away.
     func reconnectWords() {
         agent.reconnect(phoneId: "aq1serial")
