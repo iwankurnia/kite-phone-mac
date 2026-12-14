@@ -23,6 +23,7 @@ final class PhoneModel: ObservableObject {
     static let statusEvery = 15.0           // KiteOS STATUS_EVERY: the phone status is asked again this often
     static let pingEvery = 120.0            // KiteOS: keep the agent from ending while this window is open
     static let reconnectRefresh = 8.0       // KiteOS on_reconnect: refresh after 8 s
+    static let restartBack = 3.0            // KiteOS on_restart_link: the button comes back after 3 s
     static let mediaStatusAfter = 1.2       // KiteOS media_key: the status read again after the key
     static let volumeRest = 0.15            // KiteOS on_volume: sent once the slider rests 150 ms
 
@@ -43,6 +44,8 @@ final class PhoneModel: ObservableObject {
     /// The phone's status as last read while it is connected; nil hides the pills and the now-playing card.
     @Published private(set) var status: PhoneStatus?
     @Published private(set) var reconnecting = false
+    /// Restart the phone link is busy (the front page's button, KiteOS on_restart_link).
+    @Published private(set) var restarting = false
     @Published private(set) var stateLine = ""
     @Published private(set) var linkWords = ""
     /// The ringer as shown (follows the phone; a click shows the new one at once).
@@ -306,6 +309,19 @@ final class PhoneModel: ObservableObject {
         // the agent says Changed when it connects, or a Message when it cannot
         after(Self.reconnectRefresh) { [weak self] in self?.refresh() }
     }
+
+    /// KiteOS on_restart_link (owner, 2026-12-15, as KiteOS 2.3.6): adb's server stops and starts, and the
+    /// phone is looked for again; the agent says Changed when it is back.
+    func restartLink() {
+        restarting = true
+        agent.restartConnection()
+        after(Self.restartBack) { [weak self] in
+            self?.restarting = false
+            self?.refresh()
+        }
+    }
+
+    var restartLabel: String { restarting ? "Restarting the phone link..." : "Restart the phone link" }
 
     var reconnectLabel: String { reconnecting ? "Reconnecting..." : (linkOn ? "Reconnect" : "Turn on") }
 

@@ -54,11 +54,21 @@ struct SideColumn: View {
                     .frame(maxWidth: .infinity)
                 }
             }
+            // Restart the phone link, on the front page above Phone settings (owner, 2026-12-15, as KiteOS 2.3.6;
+            // it was in Phone settings > Connection)
+            Button { model.restartLink() } label: {
+                Label(model.restartLabel, systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.restarting)
+            .help("When sound, apps or notifications get stuck. The phone's open apps here close, and it connects "
+                  + "again by itself.")
+            .padding(.top, 6)
             Button { model.openSettings(true) } label: {
                 Label("Phone settings", systemImage: "gearshape")
             }
             .buttonStyle(.borderless)
-            .padding(.top, 6)
+            .padding(.top, 8)
             .padding(.bottom, 14)
         }
         .frame(width: 300)

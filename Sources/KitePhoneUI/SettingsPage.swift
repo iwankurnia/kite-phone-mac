@@ -111,11 +111,6 @@ struct SettingsPage: View {
                     Button("Switch to Wi-Fi") { model.switchToWifi() }
                 }
             }
-            RowDivider()
-            CardRow(title: "Restart the phone link", subtitle: "When sound, apps or notifications get stuck. The "
-                    + "phone's open apps here close, and it connects again by itself.") {
-                Button("Restart") { model.agent.restartConnection() }
-            }
         }
     }
 

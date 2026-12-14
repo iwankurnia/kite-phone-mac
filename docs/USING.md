@@ -174,6 +174,8 @@ Keys can do touches on the phone, per app: a tap, a double tap, a swipe, a hold,
 - **Reconnect:** a phone that is away is looked for by itself (soon, then every 15 s; every minute in Low Power
   Mode), by its Wi-Fi announcement and at its last address. **Restart the Connection** in the menu-bar panel's ⋯
   menu, or `kitephone reconnect`, tries at once and says so when the phone cannot be reached.
+- **Restart the phone link** at the bottom of the phone column, above Phone settings, does the same when sound,
+  apps or notifications get stuck: the phone's open apps here close, and it connects again by itself.
 
 ## Phone settings
 
