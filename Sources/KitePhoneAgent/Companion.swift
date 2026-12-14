@@ -77,12 +77,12 @@ enum Companion {
     static let wallpaperUri = "content://\(authority)/wallpaper"
     static let eventsUri = "content://\(authority)/events"
     static let packagesUri = "content://\(authority)/packages"
-    /// 42 (1.0.42): app displays kept from timing out (ScreenBridge); 41 (1.0.41): managed sleep (ScreenBridge, managed_sleep, dark); 40 (1.0.40): low-latency Wi-Fi only over
+    /// 43 (1.0.43): double tap to wake while dark (ScreenBridge.Taps); 42 (1.0.42): app displays kept from timing out (ScreenBridge); 41 (1.0.41): managed sleep (ScreenBridge, managed_sleep, dark); 40 (1.0.40): low-latency Wi-Fi only over
     /// Wi-Fi (wifi_link), one lock; 39: the real media volume, full while streaming; 37: MEDIA, the media volume in
     /// hello and media events; 34: DUMP; 28: a computer's fast-charging USB-C cable is a computer's; 27:
     /// notifications, clipboard, ringer, photos, packages; 26: the wallpaper, MIRROR; 25: the KiteOS lock, icon
-    /// bundles (Windows Companion.MinVersion, the pinned APK 1.0.42).
-    static let minVersion = 42
+    /// bundles (Windows Companion.MinVersion, the pinned APK 1.0.43).
+    static let minVersion = 43
     static let grant = "android.permission.WRITE_SECURE_SETTINGS"
     static let setupActivity = package + "/.SetupActivity"
     static let awakeActivity = package + "/.AwakeActivity"
