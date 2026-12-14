@@ -120,6 +120,16 @@ import Testing
         #expect(await phoneError { try await lib.delete(phoneId: "aq1serial", phonePaths: ["/sdcard/Android"]) } == "Failed")
         try await lib.delete(phoneId: "aq1serial", phonePaths: ["/sdcard/DCIM/my photo.jpg"])
         #expect(r.adb.called("shell rm -rf -- '/sdcard/DCIM/my photo.jpg'"))
+        // a memory card: listed by `sm list-volumes public`; its root never deleted, what is on it may be
+        r.adb.answers["shell sm list-volumes public"] = AdbResult(0, "private mounted null\npublic:179,2 mounted 6AB8-DE0D\n")
+        #expect(await lib.volumes(phoneId: "aq1serial") == [PhoneVolume(path: "/storage/6AB8-DE0D", name: "SD card", isCard: true)])
+        #expect(await lib.volumes(phoneId: "nobody").isEmpty)
+        #expect(await phoneError { try await lib.delete(phoneId: "aq1serial", phonePaths: ["/storage/6AB8-DE0D"]) } == "Failed")
+        #expect(await phoneError { try await lib.delete(phoneId: "aq1serial", phonePaths: ["/storage/6AB8-DE0D/Android"]) } == "Failed")
+        try await lib.delete(phoneId: "aq1serial", phonePaths: ["/storage/6AB8-DE0D/DCIM/a.jpg"])
+        #expect(r.adb.called("shell rm -rf -- /storage/6AB8-DE0D/DCIM/a.jpg"))
+        r.adb.answers["shell sm list-volumes public"] = AdbResult(1, "", "no")
+        #expect(await lib.volumes(phoneId: "aq1serial").isEmpty)
         // rename and a new folder
         r.adb.answers["shell test -e"] = AdbResult(0, "taken\n")
         #expect(await phoneError { try await lib.rename(phoneId: "aq1serial", phonePath: "/sdcard/DCIM/a.jpg", newName: "b.jpg") } == "Failed")

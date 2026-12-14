@@ -80,6 +80,8 @@ public protocol PhoneLibrary: AnyObject {
     /// JPEG thumbnail paths in the cache, keyed by item key ("i<id>" / "v<id>").
     func thumbs(phoneId: String, items: [MediaItem]) async throws -> [String: String]
     func list(phoneId: String, folder: String, hidden: Bool) async throws -> [PhoneFile]
+    /// The phone's memory cards and USB drives (KiteOS Library.volumes); none when it cannot say.
+    func volumes(phoneId: String) async -> [PhoneVolume]
     func packages(phoneId: String) async throws -> [PackageInfo]
     /// Copies phone paths into a local folder; returns the local paths. progress 0...1 on the main actor.
     func pull(phoneId: String, phonePaths: [String], localFolder: String,
@@ -98,6 +100,11 @@ public protocol PhoneLibrary: AnyObject {
     func open(phoneId: String, phonePath: String) async throws
     /// Pulls into the cache and returns the local paths, for a drag out of the Phone window.
     func pullForDrag(phoneId: String, phonePaths: [String]) async throws -> [String]
+}
+
+public extension PhoneLibrary {
+    /// A library that cannot tell (the demos' fakes): no cards.
+    func volumes(phoneId: String) async -> [PhoneVolume] { [] }
 }
 
 // ------------------------------------------------------------------------------------------------------

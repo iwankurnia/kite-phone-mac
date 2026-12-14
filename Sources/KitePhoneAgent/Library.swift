@@ -11,6 +11,9 @@ enum LibraryText {
     static let phoneDownloads = "/sdcard/Download"
     /// Where Files may go on the phone: its shared storage and memory cards.
     static let phoneRoots = ["/sdcard", "/storage"]
+    /// Memory cards and USB drives (owner, 2026-12-15: the Files tab shows the microSD card too): Android's
+    /// public volumes, mounted at /storage/<id>; block major 179 is an SD/MMC card, anything else a USB drive.
+    static let cardMajor = "179"
     static let pullTimeout = 30.0 * 60       // a long video over Wi-Fi
     static let installTimeout = 10.0 * 60
 
@@ -56,8 +59,41 @@ enum LibraryText {
         return phoneRoots.contains { n == $0 || n.hasPrefix($0 + "/") }
     }
 
-    /// Paths that are never deleted (the roots and Android's own folder).
-    static func isProtected(_ path: String) -> Bool { phoneRoots.contains(norm(path)) || norm(path) == "/sdcard/Android" }
+    private static let volumeId = Rx("^[A-Za-z0-9][A-Za-z0-9-]*\\z")
+    private static let storageRoot = Rx("^/storage/[^/]+(/Android)?\\z")
+
+    /// KiteOS library.parse_volumes: `sm list-volumes public` lines ("public:179,2 mounted 6AB8-DE0D") -> each
+    /// mounted memory card or USB drive, in order; a second of a kind is numbered ("SD card 2").
+    static func parseVolumes(_ text: String?) -> [PhoneVolume] {
+        var out: [PhoneVolume] = []
+        var seen: [String: Int] = [:]
+        for raw in (text ?? "").components(separatedBy: "\n") {
+            let parts = raw.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" }).map(String.init)
+            guard parts.count >= 3, parts[0].hasPrefix("public:"), parts[1] == "mounted" else { continue }
+            let id = parts[2]
+            guard id != "null", volumeId.test(id) else { continue }
+            let major = parts[0].dropFirst("public:".count).split(separator: ",", omittingEmptySubsequences: false)
+                .first.map(String.init) ?? ""
+            let card = major == cardMajor
+            let kind = card ? "SD card" : "USB drive"
+            seen[kind, default: 0] += 1
+            let n = seen[kind] ?? 1
+            out.append(PhoneVolume(path: "/storage/" + id, name: n == 1 ? kind : "\(kind) \(n)", isCard: card))
+        }
+        return out
+    }
+
+    /// KiteOS library.kept_path: a folder Files never deletes or renames: a storage root (the phone's, a card's)
+    /// or its Android folder.
+    static func keptPath(_ path: String) -> Bool {
+        let n = norm(path)
+        if (phoneRoots + ["/sdcard/Android", "/storage/emulated", "/storage/emulated/0", "/storage/emulated/0/Android"])
+            .contains(n) { return true }
+        return storageRoot.test(n)
+    }
+
+    /// Paths that are never deleted (keptPath; the name the callers knew).
+    static func isProtected(_ path: String) -> Bool { keptPath(path) }
 
     static func parent(_ path: String) -> String {
         let n = norm(path)
@@ -185,6 +221,16 @@ final class Library: PhoneLibrary {
         guard r.ok else { throw Library.failed("That folder could not be read.") }
         let files = LibraryText.parseListing(r.out, folder)
         return hidden ? files : files.filter { !$0.name.hasPrefix(".") }
+    }
+
+    /// KiteOS Library.volumes: the phone's memory cards and USB drives; none when it cannot say. Asked only when
+    /// the Files tab opens and on its rescan (one adb call, nothing while idle).
+    func volumes(phoneId: String) async -> [PhoneVolume] {
+        guard let serial = try? agent.librarySerial(phoneId) else { return [] }
+        let adb = self.adb
+        let r = try? await agent.offMain { adb.run(["shell", "sm", "list-volumes", "public"], serial: serial, timeout: 15) }
+        guard let r, r.ok else { return [] }
+        return LibraryText.parseVolumes(r.out)
     }
 
     /// Copies phone files or folders into LOCALFOLDER (a new name when one is taken). Returns the paths made; fails

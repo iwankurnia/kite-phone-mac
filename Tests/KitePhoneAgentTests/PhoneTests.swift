@@ -204,6 +204,31 @@ import Testing
         #expect(LibraryText.parent("/sdcard/DCIM/a.jpg") == "/sdcard/DCIM")
     }
 
+    /// The Files tab shows the microSD card too (owner, 2026-12-15): Android's mounted public volumes, an SD/MMC
+    /// card by block major 179 (KiteOS test_memory_cards_from_the_phones_volumes).
+    @Test func memoryCardsFromThePhonesVolumes() {
+        let out = "private mounted null\npublic:179,2 mounted 6AB8-DE0D\nemulated;0 mounted null\n"
+            + "public:8,1 mounted 1234-ABCD\npublic:179,9 unmounted 9999-0000\npublic:8,3 mounted ../x\n"
+            + "public:8,5 mounted 5555-EEEE\r\npublic:8,6 mounted null\npublic:8,7 mounted -bad\n"
+        #expect(LibraryText.parseVolumes(out) == [
+            PhoneVolume(path: "/storage/6AB8-DE0D", name: "SD card", isCard: true),
+            PhoneVolume(path: "/storage/1234-ABCD", name: "USB drive", isCard: false),
+            PhoneVolume(path: "/storage/5555-EEEE", name: "USB drive 2", isCard: false),
+        ])
+        #expect(LibraryText.parseVolumes("public:179,1 mounted AAAA-0001\npublic:179,2 mounted AAAA-0002\n").map(\.name)
+                == ["SD card", "SD card 2"])
+        #expect(LibraryText.parseVolumes("").isEmpty && LibraryText.parseVolumes(nil).isEmpty)
+        // a card's root and its Android folder are never deleted; what is in it may be
+        for kept in ["/storage/6AB8-DE0D", "/storage/6AB8-DE0D/Android", "/storage/emulated/0", "/storage/emulated/0/Android",
+                     "/storage/6AB8-DE0D/", "/storage", "/storage/emulated", "/sdcard", "/sdcard/Android", "/sdcard/"] {
+            #expect(LibraryText.keptPath(kept), "\(kept)")
+        }
+        for gone in ["/storage/6AB8-DE0D/DCIM", "/sdcard/DCIM", "/storage/emulated/0/DCIM", "/storage/6AB8-DE0D/Android/data"] {
+            #expect(!LibraryText.keptPath(gone), "\(gone)")
+        }
+        #expect(LibraryText.phonePathOk("/storage/6AB8-DE0D/DCIM/a.jpg"))
+    }
+
     @Test func listingFoldersFirst() {
         let got = LibraryText.parseListing("regular file/12/2/b.txt\ndirectory/4096/1/DCIM\nsymbolic link/9/1/x\nnonsense\ndirectory/0/0/.\n", "/sdcard/")
         #expect(got.map(\.name) == ["DCIM", "b.txt", "x"])

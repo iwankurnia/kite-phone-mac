@@ -27,6 +27,11 @@ class LibraryModel: ObservableObject {
     private var works = 0
     /// A drag out of this page is under way.
     var dragging = false
+    /// Copies of several files (KiteOS Page.copy_progress; owner, 2026-12-15: "when copy many files, please show
+    /// progress bar"): a bar at the page's foot counting files as each ends; copies at once add up in one bar.
+    @Published private(set) var copyTotal = 0
+    @Published private(set) var copyDone = 0
+    @Published private(set) var copyVerb = ""
 
     /// KiteOS Page.set_phone: the same phone (under another adb name) carries on as it is; another phone, or
     /// the phone gone, starts again.
@@ -36,6 +41,8 @@ class LibraryModel: ObservableObject {
         phoneId = key
         generation += 1
         loading = false
+        copyTotal = 0
+        copyDone = 0
         reset()
         if isShown && key != nil { load() }
     }
@@ -66,6 +73,26 @@ class LibraryModel: ObservableObject {
         if works == 0 {
             working = false
             progressValue = nil
+        }
+    }
+
+    /// KiteOS Page.copy_progress: for a copy of N files (two or more) the bar at the page's foot shows; the step
+    /// returned is called as each file ends, copied or not (one file: no bar, the banner and the strip say it). A
+    /// step from before the phone changed, or one called more than N times, does nothing.
+    func copyProgress(_ verb: String, _ n: Int) -> @MainActor () -> Void {
+        guard n >= 2 else { return {} }
+        copyTotal += n
+        copyVerb = verb
+        let gen = generation
+        var left = n
+        return { [weak self] in
+            guard let self, gen == self.generation, left > 0 else { return }
+            left -= 1
+            self.copyDone += 1
+            if self.copyDone >= self.copyTotal {
+                self.copyTotal = 0
+                self.copyDone = 0
+            }
         }
     }
 
@@ -148,6 +175,19 @@ struct LibraryFrame<Head: View, Bar: View, Body: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if model.copyTotal > 0 {
+                // KiteOS Page.copy_bar: counts files, not bytes
+                ProgressView(value: Double(min(model.copyDone, model.copyTotal)), total: Double(model.copyTotal)) {
+                    Text("\(model.copyVerb): \(model.copyDone) of \(model.copyTotal)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .progressViewStyle(.linear)
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+                .padding(.bottom, 14)
+            }
         }
         .overlay {
             if model.dropTargeted {

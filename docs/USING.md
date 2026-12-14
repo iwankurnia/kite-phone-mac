@@ -157,10 +157,18 @@ Keys can do touches on the phone, per app: a tap, a double tap, a swipe, a hold,
 - **Photos** (the tab at the top of the Phone window): the phone's photos and videos, newest first. Double-click
   opens one here; drag one, or a selection, into Finder to copy it there; **Save to Pictures** puts the selection
   in Pictures › Phone. Drop files on the page (or **Send to phone…**) to put them in the phone's Download folder.
-- **Files** (the next tab): the phone's storage, folder by folder (**Hidden files** shows the rest). Double-click a
-  folder to open it and a file to open it here; drag one into Finder to copy it there; drop files or folders on
-  the page (or **Send here…**) to put them in the folder shown. Each one's menu saves it to Downloads, renames or
-  deletes it; deleting is for good, the phone has no bin for it.
+  Copying several files at once shows a bar at the bottom of the page counting them ("Copying from the phone: 3
+  of 12", "Sending to the phone: 3 of 12"); copies running together add up in the one bar.
+- **Files** (the next tab): the phone's storage and its microSD card or USB drive, folder by folder (**Hidden
+  files** shows the rest). The line under the title names the storage shown (**Phone**, **SD card** or **USB
+  drive**) and the folder in it, "›  DCIM   ›  Camera"; click the storage's name to choose **Phone storage** or a
+  card or drive the phone has. The phone is asked which cards it has when the tab opens and when you press the
+  refresh button; if the card shown is taken out, the page goes back to the phone's storage. Up stops at the top
+  of each storage. Double-click a folder to open it and a file to open it here; drag one into Finder to copy it
+  there; drop files or folders on the page (or **Send here…**) to put them in the folder shown. Each one's menu
+  saves it to Downloads, renames or deletes it; deleting is for good, the phone has no bin for it. A storage's
+  top and its Android folder are never deleted. Copies of several files count on the bar at the bottom, as in
+  Photos.
 - **Manage** (the next tab): every app on the phone with its version and size, **User** (the apps you installed),
   **System** (the phone's own) or **All**, by name or size. Open, Stop, Save APK and Uninstall are on each app's
   menu (right-click or the ⋯ button); drag an app into Finder to save its APK there. Drop an APK on the page, or

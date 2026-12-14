@@ -171,15 +171,21 @@ final class PhotosModel: LibraryModel {
         let chosen = chosenItems
         guard let id = phoneId, let lib, !chosen.isEmpty else { return }
         let folder = Paths.picturesPhoneDir
-        let progress = beginWork("Saving to Pictures > Phone")
+        // several: the bar at the foot counts them (KiteOS each_with); one: the strip under the head
+        let many = chosen.count > 1
+        let step = copyProgress("Copying from the phone", chosen.count)
+        let progress: (@MainActor (Double) -> Void)? = many ? nil : beginWork("Saving to Pictures > Phone")
         Task { @MainActor in
             var n = 0
-            do {
-                try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-                n = try await lib.pull(phoneId: id, phonePaths: chosen.map(\.path), localFolder: folder,
-                                       progress: progress).count
-            } catch { n = 0 }
-            self.endWork()
+            if (try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)) != nil {
+                for it in chosen {
+                    let got = (try? await lib.pull(phoneId: id, phonePaths: [it.path], localFolder: folder,
+                                                   progress: progress)) ?? []
+                    if !got.isEmpty { n += 1 }
+                    step()
+                }
+            }
+            if !many { self.endWork() }
             if n == chosen.count {
                 self.note(n > 1 ? "Saved \(n) to Pictures > Phone." : "Saved to Pictures > Phone.")
             } else {
@@ -219,10 +225,16 @@ final class PhotosModel: LibraryModel {
         dragging = true
         return DragOut(entries: entries) { [weak self] in
             guard let self else { return [] }
-            let progress = self.beginWork("Copying from the phone")
-            let got = (try? await lib.pullForDrag(phoneId: id, phonePaths: chosen.map(\.path))) ?? []
-            progress(1)
-            self.endWork()
+            let many = chosen.count > 1
+            let step = self.copyProgress("Copying from the phone", chosen.count)
+            let progress: (@MainActor (Double) -> Void)? = many ? nil : self.beginWork("Copying from the phone")
+            var got: [String] = []
+            for it in chosen {       // one by one, so the bar moves as each file ends (KiteOS DragOut step)
+                got += (try? await lib.pullForDrag(phoneId: id, phonePaths: [it.path])) ?? []
+                step()
+            }
+            progress?(1)
+            if !many { self.endWork() }
             if got.isEmpty {
                 self.note("\(chosen.count) could not be copied from the phone.", "error")
             } else if got.count < chosen.count {
@@ -254,18 +266,20 @@ final class PhotosModel: LibraryModel {
         guard let id = phoneId, let lib else { return note("The phone is not connected.", "error") }
         note(files.count > 1 ? "Sending \(files.count) to the phone..."
              : "Sending \((files[0] as NSString).lastPathComponent) to the phone...")
-        let progress = beginWork("Sending to the phone")
+        let many = files.count > 1
+        let step = copyProgress("Sending to the phone", files.count)
+        let progress: (@MainActor (Double) -> Void)? = many ? nil : beginWork("Sending to the phone")
         let gen = generation
         Task { @MainActor in
             var n = 0
-            for (i, f) in files.enumerated() {
-                let one: @MainActor (Double) -> Void = { p in progress((Double(i) + p) / Double(files.count)) }
-                if (try? await lib.push(phoneId: id, localPaths: [f], phoneFolder: Self.sendFolder, progress: one)) != nil {
+            for f in files {
+                if (try? await lib.push(phoneId: id, localPaths: [f], phoneFolder: Self.sendFolder, progress: progress)) != nil {
                     n += 1
                 }
-                if gen != self.generation { self.endWork(); return }
+                step()
+                if gen != self.generation { if !many { self.endWork() }; return }
             }
-            self.endWork()
+            if !many { self.endWork() }
             if n == files.count {
                 self.note("Sent to the phone's Download folder.")
                 if self.isShown { self.rescan() }     // a photo sent comes in at the top

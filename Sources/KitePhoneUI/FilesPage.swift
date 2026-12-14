@@ -1,5 +1,5 @@
-// KiteOS pages.FilesPage (Windows UI/FilesPage.cs): the phone's storage, folder by folder (hidden files behind
-// a switch). A click chooses (⌘ or ⇧ for more, to drag several), a double-click opens, a right-click gives the
+// KiteOS pages.FilesPage (Windows UI/FilesPage.cs): the phone's storage and its memory cards or USB drives,
+// folder by folder (hidden files behind a switch). A click chooses (⌘ or ⇧ for more, to drag several), a double-click opens, a right-click gives the
 // menu; dragging into Finder copies; files and folders dropped on the page go into the folder shown. Its menu
 // saves to Downloads, renames and deletes (on the phone: there is no bin).
 import AppKit
@@ -18,6 +18,38 @@ final class FilesModel: LibraryModel {
     @Published var chooser = Chooser()
     /// Bumped when a new folder is shown: the list goes back to its top.
     @Published private(set) var shownFolder = 0
+    /// The phone's memory cards and USB drives (KiteOS FilesPage.places, library.volumes).
+    @Published private(set) var places: [PhoneVolume] = []
+
+    /// A storage the page can show: the phone's own, a memory card or a USB drive.
+    struct Place: Equatable {
+        var path: String
+        var name: String
+        var symbol: String
+    }
+
+    static let phonePlace = Place(path: home, name: "Phone", symbol: "iphone")
+
+    /// The phone's storage, then each card or drive.
+    var allPlaces: [Place] {
+        [Self.phonePlace] + places.map { Place(path: $0.path, name: $0.name, symbol: $0.isCard ? "sdcard" : "externaldrive") }
+    }
+
+    /// KiteOS FilesPage.place_info: the storage FOLDER is on, or nil.
+    func place(of folder: String) -> Place? {
+        let n = trimmed(folder)
+        return allPlaces.first { n == $0.path || n.hasPrefix($0.path + "/") }
+    }
+
+    /// The storage shown (the phone's when the folder is on none).
+    var place: Place { place(of: folder) ?? Self.phonePlace }
+
+    /// The folders within the storage shown, for the "›  DCIM   ›  Camera" line.
+    var inside: [String] {
+        let n = trimmed(folder)
+        let root = place(of: n)?.path ?? ""
+        return n.dropFirst(root.count).split(separator: "/").map(String.init)
+    }
 
     /// Folders first, then by name (as Finder); hidden ones only with the switch.
     var shown: [PhoneFile] {
@@ -28,7 +60,11 @@ final class FilesModel: LibraryModel {
             }
     }
 
-    var canGoUp: Bool { trimmed(folder) != "/storage" }
+    /// Up stops at the top of the phone's storage or of a card.
+    var canGoUp: Bool {
+        guard let root = place(of: folder)?.path else { return false }
+        return trimmed(folder) != root
+    }
 
     /// KiteOS library.phone_path_ok: under /sdcard or /storage, no "..".
     static func pathOk(_ path: String) -> Bool {
@@ -42,39 +78,53 @@ final class FilesModel: LibraryModel {
         return s
     }
 
-    /// The folder above (Windows: /sdcard's is /storage, where the memory cards are).
+    /// The folder above (the storages' own tops are where Up stops: canGoUp).
     func parentFolder(_ path: String) -> String {
         let p = trimmed(path)
-        if p == Self.home { return "/storage" }
         guard let i = p.lastIndex(of: "/"), i > p.startIndex else { return p }
         return String(p[..<i])
-    }
-
-    /// KiteOS's "Phone/DCIM/Camera" line: each part goes there.
-    var crumbs: [(name: String, path: String)] {
-        let home = folder == Self.home || folder.hasPrefix(Self.home + "/")
-        let root = home ? Self.home : "/storage"
-        var parts: [(String, String)] = [(home ? "Phone" : "Storage", root)]
-        var at = root
-        for p in folder.dropFirst(root.count).split(separator: "/") {
-            at += "/" + p
-            parts.append((String(p), at))
-        }
-        // a deep folder: its first parts give way (KiteOS: the start of a long path goes first)
-        while parts.count > 4 { parts.remove(at: 1) }
-        return parts
     }
 
     override func reset() {
         folder = Self.home
         entries = []
+        places = []
         chooser = Chooser()
         showEmpty(phoneId == nil ? "The phone is not connected. Its files show here when it is." : "")
     }
 
-    override func load() { if entries.isEmpty { go(folder) } }
+    override func load() {
+        if entries.isEmpty {
+            readPlaces()
+            go(folder)
+        }
+    }
 
-    override func rescan() { go(folder, again: true) }
+    override func rescan() { readPlaces(rescan: true) }
+
+    /// KiteOS FilesPage.read_places: which memory cards and USB drives the phone has, asked when the tab opens
+    /// and on its rescan (one adb call, nothing while idle). If the folder shown was on a card that was taken out,
+    /// the phone's storage shows instead; RESCAN: the folder is read again after.
+    func readPlaces(rescan: Bool = false) {
+        guard let id = phoneId, let lib else { return }
+        let gen = generation
+        if rescan { busy(true) }
+        Task { @MainActor in
+            let got = await lib.volumes(phoneId: id)
+            guard gen == self.generation else { return }
+            self.places = got
+            if self.place(of: self.folder) == nil {
+                self.go(Self.home)
+            } else if rescan {
+                self.go(self.folder, again: true)
+            }
+        }
+    }
+
+    /// Show the top of a storage (the place button's menu).
+    func show(_ p: Place) {
+        if trimmed(folder) != p.path { go(p.path) }
+    }
 
     /// KiteOS FilesPage.go: show TO; AGAIN: the same folder read again, the list changed only if what is in it
     /// did, the scroll kept.
@@ -249,17 +299,20 @@ final class FilesModel: LibraryModel {
         let entries = chosen.map { DragOut.Entry(name: $0.name, isFolder: $0.isFolder, image: nil) }
         return DragOut(entries: entries) { [weak self] in
             guard let self else { return [] }
-            let progress = self.beginWork("Copying from the phone")
+            // several: the bar at the foot counts them (KiteOS DragOut step); one: the strip under the head
+            let many = chosen.count > 1
+            let step = self.copyProgress("Copying from the phone", chosen.count)
+            let progress: (@MainActor (Double) -> Void)? = many ? nil : self.beginWork("Copying from the phone")
             var got: [String] = []
-            for (i, e) in chosen.enumerated() {
+            for e in chosen {
                 let to = self.browseFolder(id, e.path)
-                let one: @MainActor (Double) -> Void = { p in progress((Double(i) + p) / Double(chosen.count)) }
-                if let paths = try? await lib.pull(phoneId: id, phonePaths: [e.path], localFolder: to, progress: one),
+                if let paths = try? await lib.pull(phoneId: id, phonePaths: [e.path], localFolder: to, progress: progress),
                    let first = paths.first {
                     got.append(first)
                 }
+                step()
             }
-            self.endWork()
+            if !many { self.endWork() }
             if got.isEmpty { self.note("It could not be copied from the phone.", "error") }
             return got
         }
@@ -281,16 +334,19 @@ final class FilesModel: LibraryModel {
         let to = folder
         note(paths.count > 1 ? "Sending \(paths.count) to the phone..."
              : "Sending \((paths[0] as NSString).lastPathComponent) to the phone...")
-        let progress = beginWork("Sending to the phone")
+        // several: the bar at the foot counts them (KiteOS each_with); one: the strip under the head
+        let many = paths.count > 1
+        let step = copyProgress("Sending to the phone", paths.count)
+        let progress: (@MainActor (Double) -> Void)? = many ? nil : beginWork("Sending to the phone")
         let gen = generation
         Task { @MainActor in
             var n = 0
-            for (i, p) in paths.enumerated() {
-                let one: @MainActor (Double) -> Void = { v in progress((Double(i) + v) / Double(paths.count)) }
-                if (try? await lib.push(phoneId: id, localPaths: [p], phoneFolder: to, progress: one)) != nil { n += 1 }
-                if gen != self.generation { self.endWork(); return }
+            for p in paths {
+                if (try? await lib.push(phoneId: id, localPaths: [p], phoneFolder: to, progress: progress)) != nil { n += 1 }
+                step()
+                if gen != self.generation { if !many { self.endWork() }; return }
             }
-            self.endWork()
+            if !many { self.endWork() }
             let name = (self.trimmed(to) as NSString).lastPathComponent
             if n == paths.count {
                 self.note("Sent to \(name.isEmpty ? "the phone" : name) on the phone.")
@@ -307,73 +363,93 @@ struct FilesPage: View {
 
     var body: some View {
         LibraryFrame(model: model) {
-            PageHead {
-                HStack(spacing: 8) {
-                    Button { model.go(model.parentFolder(model.folder)) } label: { Image(systemName: "chevron.up") }
-                        .help("Up a folder")
-                        .accessibilityLabel("Up a folder")
-                        .disabled(!model.canGoUp || model.phoneId == nil)
-                    PageTitle(text: "Files")
-                    if model.phoneId != nil { Crumbs(model: model).padding(.leading, 6) }
-                }
-            } right: {
-                Toggle("Hidden files", isOn: $model.hidden)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .onChange(of: model.hidden) { _, _ in model.fillEmpty() }
-                Button { model.newFolder() } label: { Label("New folder", systemImage: "folder.badge.plus") }
-                    .disabled(model.phoneId == nil)
-                Button { model.chooseAndSend() } label: { Label("Send here...", systemImage: "paperplane") }
-                    .disabled(model.phoneId == nil)
-                RefreshButton(spinning: model.loading, help: "Read the phone again") { model.rescan() }
-                    .disabled(model.phoneId == nil)
+            VStack(alignment: .leading, spacing: 0) {
+                head
+                // the phone's storage or a memory card, and the folder in it, on a line of their own under the
+                // title (owner, 2026-12-15: "make the phone/sdcard > .... path below the Files")
+                PlaceLine(model: model)
+                    .padding(.horizontal, 24)
+                    .padding(.top, -4)
+                    .padding(.bottom, 8)
             }
         } bar: {
             EmptyView()
         } content: {
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(spacing: 1) {
-                        Color.clear.frame(height: 0).id("top")
-                        ForEach(model.shown) { f in
-                            FileRow(file: f, chosen: model.chooser.chosen.contains(f.path), model: model)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
-                    .background(MouseCatcher(onDown: { e in
-                        if !ClickKeys(e).command && !ClickKeys(e).shift { model.chooser.only(nil) }
-                    }))
-                }
-                .onChange(of: model.shownFolder) { _, _ in reader.scrollTo("top", anchor: .top) }
+            list
+        }
+    }
+
+    private var head: some View {
+        PageHead {
+            HStack(spacing: 8) {
+                Button { model.go(model.parentFolder(model.folder)) } label: { Image(systemName: "chevron.up") }
+                    .help("Up a folder")
+                    .accessibilityLabel("Up a folder")
+                    .disabled(!model.canGoUp || model.phoneId == nil)
+                PageTitle(text: "Files")
             }
+        } right: {
+            Toggle("Hidden files", isOn: $model.hidden)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .onChange(of: model.hidden) { _, _ in model.fillEmpty() }
+            Button { model.newFolder() } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                .disabled(model.phoneId == nil)
+            Button { model.chooseAndSend() } label: { Label("Send here...", systemImage: "paperplane") }
+                .disabled(model.phoneId == nil)
+            RefreshButton(spinning: model.loading, help: "Read the phone again") { model.rescan() }
+                .disabled(model.phoneId == nil)
+        }
+    }
+
+    private var list: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(spacing: 1) {
+                    Color.clear.frame(height: 0).id("top")
+                    ForEach(model.shown) { f in
+                        FileRow(file: f, chosen: model.chooser.chosen.contains(f.path), model: model)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .background(MouseCatcher(onDown: { e in
+                    if !ClickKeys(e).command && !ClickKeys(e).shift { model.chooser.only(nil) }
+                }))
+            }
+            .onChange(of: model.shownFolder) { _, _ in reader.scrollTo("top", anchor: .top) }
         }
     }
 }
 
-/// The breadcrumb: each part a button that goes there; the last one is where you are.
-struct Crumbs: View {
+/// KiteOS FilesPage's line under the title: a button naming the storage shown (its menu chooses the phone's storage
+/// or a memory card or USB drive, the one shown ticked), then the folder within it, "›  DCIM   ›  Camera" (the
+/// start of a long path goes first).
+struct PlaceLine: View {
     @ObservedObject var model: FilesModel
 
     var body: some View {
-        let parts = model.crumbs
-        HStack(spacing: 2) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
-                if i > 0 {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+        let here = model.place
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(model.allPlaces, id: \.path) { p in
+                    Toggle(p.path == FilesModel.home ? "Phone storage" : p.name, isOn: Binding(
+                        get: { here.path == p.path },
+                        set: { _ in model.show(p) }))
                 }
-                Button { model.go(part.path) } label: {
-                    Text(part.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 160)
-                        .fixedSize()
-                        .foregroundStyle(i == parts.count - 1 ? .primary : .secondary)
-                }
-                .buttonStyle(.borderless)
+            } label: {
+                Label(here.name, systemImage: here.symbol)
             }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Phone storage or memory card")
+            .accessibilityLabel("Storage: \(here.name)")
+            .disabled(model.phoneId == nil)
+            Text(model.inside.map { "›  \($0)" }.joined(separator: "   "))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

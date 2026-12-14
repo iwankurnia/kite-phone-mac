@@ -233,6 +233,18 @@ public struct PhoneFile: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// A memory card or USB drive in the phone (KiteOS library.parse_volumes): one of Android's mounted public
+/// volumes, at /storage/<id>. name is "SD card" or "USB drive" ("SD card 2" for a second of a kind).
+public struct PhoneVolume: Codable, Equatable, Hashable, Sendable {
+    public var path: String
+    public var name: String
+    /// An SD/MMC card (block major 179); otherwise a USB drive.
+    public var isCard: Bool
+    public init(path: String, name: String, isCard: Bool) {
+        self.path = path; self.name = name; self.isCard = isCard
+    }
+}
+
 public struct PackageInfo: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var package: String
     public var label: String

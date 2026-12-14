@@ -196,6 +196,11 @@ final class FakeLibrary: PhoneLibrary {
         return out
     }
 
+    /// A microSD card in the demo phone (the Files tab's place button).
+    func volumes(phoneId: String) async -> [PhoneVolume] {
+        [PhoneVolume(path: "/storage/6AB8-DE0D", name: "SD card", isCard: true)]
+    }
+
     static let tree: [String: [(String, Bool, Int64)]] = [
         "/sdcard": [("Alarms", true, 0), ("Android", true, 0), ("DCIM", true, 0), ("Documents", true, 0),
                     ("Download", true, 0), ("Movies", true, 0), ("Music", true, 0), ("Pictures", true, 0),
