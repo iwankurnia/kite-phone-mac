@@ -81,7 +81,11 @@ import KitePhoneCore
     // and showing does nothing without a bundle (no crash, no centre)
     n.notify("Pixel 8 is connected")
     n.showPhoneNotification(key: "k", phoneId: "p1", package: "com.whatsapp", app: "WhatsApp", title: "Ana",
-                            text: "Hi", iconPng: "", picturePng: "", buttons: [(0, "Reply")])
+                            text: "Hi", iconPng: "", picturePng: "", buttons: [(0, "Reply")], quiet: false)
+    // one already in the phone's tray when it connected (companion 1.0.44): quiet, under the same key
+    n.showPhoneNotification(key: "k", phoneId: "p1", package: "com.whatsapp", app: "WhatsApp", title: "Ana",
+                            text: "Hi", iconPng: "", picturePng: "", buttons: [], quiet: true)
+    #expect(NotificationCategories.quietKey == "kite.quiet")
     n.removePhoneNotification(key: "k")
     n.removeAllPhoneNotifications()
 }
