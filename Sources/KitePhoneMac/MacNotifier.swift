@@ -8,6 +8,10 @@
 // on the body opens the app here (KiteOS action "default"); up to 3 buttons press the phone's (KiteOS
 // "press-<index>"), through a category made per set of buttons; dismissed by the person (KiteOS reason 2,
 // the category's customDismissAction) closes it on the phone. The same key replaces (identifier = key).
+// Those already in the phone's tray when the events stream opens (companion 1.0.44's "earlier"; KiteOS
+// x-kite-quiet, owner 2026-12-15) come quietly: interruption level passive, no sound, and no banner even while
+// KiteOS Phone is in front, so they wait in Notification Centre. A reconnect sends them again under the same key,
+// which replaces the one already there instead of adding a second.
 //
 // Notifications work only inside the bundled KitePhone.app (macOS ties them to the bundle id). Run without
 // one (swift run, tests) this logs and does nothing.
@@ -40,6 +44,8 @@ public struct NotificationCategories {
     /// Phone notifications without buttons.
     public static let plain = "phone"
     public static let agent = "kite.agent"
+    /// userInfo key: true on a quiet phone notification (no banner while KiteOS Phone is in front either).
+    public static let quietKey = "kite.quiet"
     static let kept = 100
 
     public private(set) var byKey: [String: UNNotificationCategory] = [:]
@@ -187,7 +193,7 @@ public final class MacNotifier: Notifier {
 
     public func showPhoneNotification(key: String, phoneId: String, package: String, app: String, title: String,
                                       text: String, iconPng: String, picturePng: String,
-                                      buttons: [(index: Int, title: String)]) {
+                                      buttons: [(index: Int, title: String)], quiet: Bool) {
         guard !key.isEmpty, MacLoginItem.bundled else { return }
         let words = PhoneNoteText.make(app: app, title: title, text: text)
         let (category, isNew) = categories.category(for: buttons)
@@ -197,6 +203,11 @@ public final class MacNotifier: Notifier {
         content.body = words.body
         content.categoryIdentifier = category.identifier
         content.threadIdentifier = PhoneWords.isPackage(package) ? Paths.appIdFor(phoneId, package) : "phone.\(phoneId)"
+        if quiet {
+            // already in the phone's tray: into Notification Centre only (no sound is ever set)
+            content.interruptionLevel = .passive
+            content.userInfo = [NotificationCategories.quietKey: true]
+        }
         // the sender's picture (a contact's photo) when there is one, else the app's icon
         let fm = FileManager.default
         let logo = fm.fileExists(atPath: picturePng) ? picturePng : fm.fileExists(atPath: iconPng) ? iconPng : ""
@@ -282,8 +293,9 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        // shown while KiteOS Phone is in front too (a phone window is, most of the time)
-        completionHandler([.banner, .list])
+        // shown while KiteOS Phone is in front too (a phone window is, most of the time); a quiet one only listed
+        let quiet = notification.request.content.userInfo[NotificationCategories.quietKey] as? Bool == true
+        completionHandler(quiet ? [.list] : [.banner, .list])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

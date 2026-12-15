@@ -221,6 +221,9 @@ final class FakeFrame: AppFrame {
     }
     func setFit(_ fitIsPhone: Bool) { fit = fitIsPhone }
     func showQualityMenu() { qualityMenus += 1 }
+    /// The badges set, in order.
+    var badges: [String] = []
+    func setBadge(_ text: String) { badges.append(text) }
 
     func userCloses() {
         closed = true
@@ -251,15 +254,18 @@ final class FakeFrames: AppFrames {
 @MainActor
 final class FakeNotifier: Notifier {
     var toasts: [String] = []
-    var notes: [String: (phone: String, title: String, text: String, buttons: Int, picture: String)] = [:]
+    var notes: [String: (phone: String, title: String, text: String, buttons: Int, picture: String, quiet: Bool)] = [:]
+    /// Every show, in order (a key shown again is listed again).
+    var shown: [String] = []
     var onActivated: (@MainActor (String) -> Void)?
     var onButton: (@MainActor (String, Int) -> Void)?
     var onDismissed: (@MainActor (String) -> Void)?
 
     func notify(_ text: String) { toasts.append(text) }
     func showPhoneNotification(key: String, phoneId: String, package: String, app: String, title: String, text: String,
-                               iconPng: String, picturePng: String, buttons: [(index: Int, title: String)]) {
-        notes[key] = (phoneId, title, text, buttons.count, picturePng)
+                               iconPng: String, picturePng: String, buttons: [(index: Int, title: String)], quiet: Bool) {
+        notes[key] = (phoneId, title, text, buttons.count, picturePng, quiet)
+        shown.append(key)
     }
     func removePhoneNotification(key: String) { notes[key] = nil }
     func removeAllPhoneNotifications() { notes = [:] }

@@ -106,6 +106,9 @@ final class WindowApp: NSObject, NSApplicationDelegate {
         case .qualityMenu:
             bringForward()
             frame?.showQualityMenu()
+        case .badge(let text):
+            // how many of this app's phone notifications are on the Mac now, on its Dock icon (owner, 2026-12-15)
+            NSApp.dockTile.badgeLabel = text.isEmpty ? nil : text
         case .close, .quit:
             Log.write("window", "\(appId): told to \(c == .close ? "close" : "quit")")
             quit(tidy: true)

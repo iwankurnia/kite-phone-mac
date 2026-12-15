@@ -169,7 +169,8 @@ extension Agent {
         let isScreen = s.package == Streaming.screen
         s.follow = !isScreen && !SettingsStore.keptPhoneSize(places.fitFile).contains(s.package)
         let screen = frames.screen()
-        let quality = s.pictureQuality ?? PhoneResolution.quality(for: screen.scale)
+        // Settings' "Picture quality" (Automatic: the screen's default); the window's own button changes it after
+        let quality = s.pictureQuality ?? PhoneResolution.quality(for: screen.scale, chosen: settings.quality)
         s.pictureQuality = quality
         return Streaming.plan(phoneScreen: reg.get(s.phoneId)?.screen, screen: screen, follow: s.follow,
                               isScreen: isScreen, quality: quality)
@@ -225,6 +226,7 @@ extension Agent {
         }
         let frame = frames.open(req)
         s.frame = frame
+        showBadge(s)
         let key = s.key
         frame.onEnded = { [weak self, weak s] end in
             guard let self, let s, self.sessions[key] === s else { return }

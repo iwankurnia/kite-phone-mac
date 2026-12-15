@@ -118,6 +118,9 @@ public final class Agent: PhoneAgent {
     var notes: [SessionKey: String] = [:]
     var noteOrder: [String] = []
     var noteInfo: [String: NoteInfo] = [:]
+    /// The Apps tab's badges (noteCounts) are told when the notes shown change.
+    var noteCountsHandlers: [@MainActor () -> Void] = []
+    var noteCountsPosted = false
     var clips: [String: Kept] = [:]
     var clipWatching = false
     var clipLast: String?
@@ -466,6 +469,21 @@ public final class Agent: PhoneAgent {
         if !refreshing.insert(phoneId).inserted { return }
         changed()
         rt.background { [self] in appsWorker(phoneId, serial) }
+    }
+
+    /// KiteOS m_SetSetting("quality"): Settings' "Picture quality", for the windows opened from now on (open ones keep
+    /// theirs).
+    public func setQuality(_ percent: Int) throws {
+        touch()
+        guard PhoneResolution.isChoice(percent) else {
+            throw PhoneError("BadSetting", "Picture quality is 0 (automatic) or one of "
+                             + PhoneResolution.qualitySteps.map(String.init).joined(separator: ", ") + ".")
+        }
+        guard percent != settings.quality else { return }
+        var next = settings
+        next.quality = percent
+        saveSettings(next)
+        changed()
     }
 
     public func setSetting(_ name: String, _ value: Bool) throws {

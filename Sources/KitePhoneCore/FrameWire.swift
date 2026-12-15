@@ -7,6 +7,7 @@
 //   app -> helper   {"ok":true,"result":"frame"}                     (then the line stays open both ways)
 //   app -> helper   {"frame":"open","request":{...}}   {"frame":"restart","request":{...}}   {"frame":"activate"}
 //                   {"frame":"close"}   {"frame":"setFit","fit":true}   {"frame":"qualityMenu"}   {"frame":"quit"}
+//                   {"frame":"badge","text":"3"}   (the Dock icon's notification badge; "" for none)
 //   helper -> app   {"frame":"started"}   {"frame":"fps","n":30}   {"frame":"fitPressed"}   {"frame":"displayId","n":3}
 //                   {"frame":"quality","n":60}
 //                   {"frame":"ended","closedByUser":true}   {"frame":"ended","log":"...","pictureShown":false}
@@ -25,6 +26,8 @@ public enum FrameWire {
         case setFit(Bool)
         /// Opens the title bar's picture quality menu (KitePhone quality).
         case qualityMenu
+        /// The app's notification badge on the window app's Dock icon (NoteBadge.text; "" for none).
+        case badge(String)
         /// Nothing for this window app to show (the phone is not connected, a second copy): it quits.
         case quit
     }
@@ -48,6 +51,7 @@ public enum FrameWire {
         var closedByUser: Bool?
         var log: String?
         var pictureShown: Bool?
+        var text: String?
     }
 
     private static func text(_ line: Line) -> String {
@@ -70,6 +74,7 @@ public enum FrameWire {
         case .close: return text(Line(frame: "close"))
         case .setFit(let b): return text(Line(frame: "setFit", fit: b))
         case .qualityMenu: return text(Line(frame: "qualityMenu"))
+        case .badge(let t): return text(Line(frame: "badge", text: t))
         case .quit: return text(Line(frame: "quit"))
         }
     }
@@ -83,6 +88,7 @@ public enum FrameWire {
         case "close": return .close
         case "setFit": return l.fit.map { .setFit($0) }
         case "qualityMenu": return .qualityMenu
+        case "badge": return .badge(String((l.text ?? "").prefix(4)))
         case "quit": return .quit
         default: return nil
         }

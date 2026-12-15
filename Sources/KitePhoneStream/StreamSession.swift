@@ -47,6 +47,9 @@ final class StreamSession: @unchecked Sendable {
     private var lastReset = Date.distantPast
     private let controlReaderDone = DispatchGroup()
     private var controlReaderStarted = false
+    /// The app's display on the phone, from the server's "New display" line (BackCheck).
+    private var displayId: Int?
+    private var backChecking = false
 
     /// scrcpy's controller queue holds at most 60 droppable messages.
     static let controlQueueLimit = 60
@@ -126,6 +129,30 @@ final class StreamSession: @unchecked Sendable {
             let stopped = self.stopped
             self.lock.unlock()
             if !ok && !stopped { Log.write("stream", "\(self.name): could not send \(msg.logDescription)") }
+        }
+    }
+
+    /// BackCheck (KiteOS check_after_back), a moment after the last Back: the app gone from its display, it is started
+    /// again, so the window never stays empty. One adb call, off the main thread; nothing when it cannot be told
+    /// (the phone's own screen, the display not known yet, adb failed).
+    func checkAfterBack() {
+        guard let package = request.package, let again = BackCheck.startAgainMessage(request) else { return }
+        lock.lock()
+        let display = displayId
+        let ready = !stopped && !backChecking && controlSocket != nil && display != nil
+        if ready { backChecking = true }
+        lock.unlock()
+        guard ready, let display else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            defer { lock.lock(); backChecking = false; lock.unlock() }
+            let res = ToolRun.run(request.adbPath, BackCheck.shellArgs(serial: request.serial),
+                                  environment: request.adbEnvironment, timeout: BackCheck.timeout)
+            let text = res.output.joined(separator: "\n")
+            guard BackCheck.readable(status: res.status, output: text), !isStopped else { return }
+            if !BackCheck.appShown(text, displayId: display, package: package) {
+                Log.write("stream", "\(name): the app left its display after Back: started again")
+                send(again)
+            }
         }
     }
 
@@ -341,16 +368,13 @@ final class StreamSession: @unchecked Sendable {
         return true
     }
 
-    private static let displayIdRegex = try? NSRegularExpression(pattern: #"New display: .*\(id=(\d+)\)"#)
-
     private func serverLine(_ line: String) {
         addLog(line, quiet: true)
         if line.contains("ERROR") || line.contains("WARN") || line.contains("New display") || line.contains("Starting app") {
             Log.write("stream", "\(name): \(line)")
         }
-        let ns = line as NSString
-        if let m = Self.displayIdRegex?.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
-           let id = Int(ns.substring(with: m.range(at: 1))) {
+        if let id = BackCheck.displayId(of: line) {
+            lock.lock(); displayId = id; lock.unlock()
             let cb = callbacks.onDisplayId
             main { cb?(id) }
         }

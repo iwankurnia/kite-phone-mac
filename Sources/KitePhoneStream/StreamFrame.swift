@@ -41,6 +41,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     private var fullScreen = false
     private var splashTimer: Timer?
     private var resizeTimer: Timer?
+    private var backTimer: Timer?                       // BackCheck, once, a moment after the last Back
     private var lastResize: (UInt16, UInt16)?
     private var frameW = 0
     private var frameH = 0
@@ -160,6 +161,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     }
 
     private func startSession() {
+        backTimer?.invalidate(); backTimer = nil
         started = false
         lastResize = nil
         frameW = 0; frameH = 0
@@ -361,6 +363,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         releaseInput()
         splashTimer?.invalidate(); splashTimer = nil
         resizeTimer?.invalidate(); resizeTimer = nil
+        backTimer?.invalidate(); backTimer = nil
         session?.stop()
         session = nil
         Log.write("stream", "\(request.appId): window closed\(programmaticClose ? "" : " by the person")")
@@ -478,6 +481,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
             session.send(.backOrScreenOn(action: .down))
         case .rightUp:
             session.send(.backOrScreenOn(action: .up))
+            backCheckSoon()
         case .otherDown, .otherUp:
             let action: KeyAction = kind == .otherDown ? .down : .up
             switch event.buttonNumber {
@@ -636,6 +640,23 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         guard let session, started else { return }
         session.send(.backOrScreenOn(action: .down))
         session.send(.backOrScreenOn(action: .up))
+        backCheckSoon()
+    }
+
+    /// Back at the app's first screen must not leave the window empty (KiteOS back_check_soon; owner, 2026-12-15):
+    /// the phone is asked once, BackCheck.delay after the last Back (Android's closing animation first); a Back
+    /// meanwhile moves the check later. Nothing runs otherwise; the phone's own screen is never checked.
+    private func backCheckSoon() {
+        guard request.package != nil, !closed else { return }
+        backTimer?.invalidate()
+        backTimer = Timer.scheduledTimer(withTimeInterval: BackCheck.delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.backTimer = nil
+                guard !self.closed, self.started, let session = self.session else { return }
+                session.checkAfterBack()
+            }
+        }
     }
 
     /// kite-phone-keys wheel(): one notch over the picture's middle, again after 400 ms, then every 120 ms.

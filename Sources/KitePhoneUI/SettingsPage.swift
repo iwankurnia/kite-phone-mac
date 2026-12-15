@@ -31,6 +31,8 @@ struct SettingsPage: View {
                                + "are open here. The phone is kept awake either way, so the windows do not go black.")
                         RowDivider()
                         toggle("sound", "Play the phone's sound here", "Takes effect for apps opened after the change.")
+                        RowDivider()
+                        quality
                     }
 
                     SectionLabel(text: "Shared with this computer")
@@ -121,6 +123,24 @@ struct SettingsPage: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
                 .controlSize(.small)
+        }
+    }
+
+    /// What app windows open at (KiteOS's Picture quality row; owner, 2026-12-15). Automatic is 80 % on a Retina
+    /// screen and 100 % on one that is not; the quality button in a window's title bar changes that window only.
+    private var quality: some View {
+        CardRow(title: "Picture quality", subtitle: "What app windows open at. Lower is lighter on the battery. The "
+                + "quality button in a window's title bar changes that window only.") {
+            Picker("Picture quality", selection: Binding(get: { model.state.settings.quality },
+                                                         set: { model.setQuality($0) })) {
+                ForEach(PhoneResolution.qualityChoices, id: \.self) { q in
+                    Text(q == 0 ? "Automatic" : "\(q) %").tag(q)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .controlSize(.small)
         }
     }
 

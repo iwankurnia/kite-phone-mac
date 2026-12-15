@@ -63,7 +63,8 @@ kitephone help                    # every command
   name), **only while the phone is connected**: they leave Spotlight the moment the phone goes away and come back
   when it reconnects. They are not in the Apps view, so they never mix with your Mac apps.
 - **Open an app** from any of those. It comes to the front as an app of its own, with the phone app's icon in the
-  Dock; right-click that icon › Options › **Keep in Dock** to keep it there. Opening it again brings its window
+  Dock; right-click that icon › Options › **Keep in Dock** to keep it there. While its window is open, a red badge
+  on that Dock icon counts the app's phone notifications on the Mac. Opening it again brings its window
   forward. Closing the window (or ⌘Q) closes the app on the phone too (it leaves the phone's recent apps), unless
   the phone's own screen is showing it.
 - **If KiteOS Phone is not running,** opening a phone app from Spotlight or a Dock icon you kept starts it first. To open it
@@ -78,14 +79,18 @@ kitephone help                    # every command
   they follow it). The app reopens the new way, and KiteOS Phone remembers the choice for that app.
 - **Double-click the title bar** to fill the screen (or minimise, if that is what System Settings › Desktop & Dock
   says), as with any Mac window. **⌃⌘F** is full screen.
-- **The picture** is drawn by the phone at 80 % of the Mac's own resolution and scaled up here, which keeps the
+- **The picture** is drawn by the phone at 80 % of the Mac's own resolution (or at the **Picture quality** chosen
+  in Phone settings) and scaled up here, which keeps the
   phone's video encoder comfortable. Text is the same size as on a phone held at arm's length: one Android dp is
   one Mac point.
 - **Picture quality:** the gauge button (left of the keyboard button) opens a menu of steps, 100 % to 50 %. The
   phone then draws that share of the Mac's pixels and the window scales it up: the layout stays the same, the
   picture gets softer and the phone and Wi-Fi carry less. The app reopens at the step you chose (about a second).
-  It is for that window only: every app opens at **80 %** again next time (100 % on a screen that is not Retina).
-  `kitephone quality APP-ID` opens the same menu.
+  It is for that window only: every app opens at **Picture quality** in Phone settings again next time
+  (Automatic: 80 %, or 100 % on a screen that is not Retina). `kitephone quality APP-ID` opens the same menu.
+- **Back** at an app's first screen no longer leaves the window empty: Android closes the app there, or puts it
+  behind, so a moment after the Back the phone is asked once whether the app still shows, and if not it is opened
+  again (where it was, or at its first screen). Close the window to close the app.
 - **The trackpad** scrolls one way at a time: a swipe that starts sideways stays sideways. After you lift your
   fingers the page glides a little and stops.
 
@@ -147,8 +152,12 @@ Keys can do touches on the phone, per app: a tap, a double tap, a swipe, a hold,
 - **Notifications:** the phone's notifications come up as Mac notifications while it is connected, with the
   sender's picture or the app's icon. A click opens the app here; buttons that need no typing (such as *Mark as
   read*) work from here; closing one here closes it on the phone too, and one gone on the phone goes here too.
-  Ongoing ones (music, downloads, calls) and silent ones are left on the phone. macOS asks once whether KiteOS
-  Phone may show notifications.
+  Ongoing ones (music, downloads, calls) and silent ones are left on the phone. Those already on the phone when
+  it connects (the newest 24; companion 1.0.44 or newer) go quietly into Notification Centre, without a banner or
+  a sound; when it reconnects they replace the ones already there rather than coming twice. macOS asks once
+  whether KiteOS Phone may show notifications.
+- **Badges:** in the Phone window's Apps tab a red badge on an app counts its notifications on the Mac now ("9+"
+  above nine); it goes down as they are closed here or on the phone.
 - **Clipboard:** text copied on the phone can be pasted here, and text copied here can be pasted on the phone.
   A password manager's copies stay on this Mac. Text only.
 - **Ring, Vibrate, Mute** under the phone in the Phone window sets the phone's ringer (Mute is Android's own mute,
@@ -199,6 +208,9 @@ Open the Phone window and click **Phone settings**.
   [When the phone is locked](#when-the-phone-is-locked)), and this matters only before its setup is finished.
 - **Play the phone's sound here:** the phone's sound plays on the Mac for the whole connection. Turn it off to keep
   the sound on the phone. From Terminal: `kitephone set sound off`.
+- **Picture quality:** what app windows open at: **Automatic** (80 %, or 100 % on a screen that is not Retina) or
+  100 % to 50 %. Lower is lighter on the phone's battery and the Wi-Fi. A window's own gauge button still changes
+  that window only. From Terminal: `kitephone set quality 70` (or `auto`).
 - **Shared with this computer:** **Phone notifications**, **Share the clipboard** and **Vibrate while connected**
   (all on at first). Phone notifications needs the companion's notification access on the phone, which KiteOS
   Phone gives it over adb (and takes back when you switch this off).

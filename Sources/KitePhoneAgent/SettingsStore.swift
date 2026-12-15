@@ -12,6 +12,8 @@ enum SettingsStore {
             if let b = o[name]?.bool { s.set(name, b) }
         }
         if let a = o["active"]?.string { s.active = a }
+        // KiteOS load_settings: a quality that is not a choice is Automatic
+        if let q = o["quality"]?.integer, PhoneResolution.isChoice(Int(q)) { s.quality = Int(q) }
         return s
     }
 
@@ -19,6 +21,7 @@ enum SettingsStore {
         var o = JSONObject()
         for name in PhoneSettings.boolNames { o[name] = .bool(s.value(name) ?? false) }
         o["active"] = .string(s.active)
+        o["quality"] = .int(Int64(PhoneResolution.isChoice(s.quality) ? s.quality : 0))
         try JsonFiles.save(path, .object(o))
     }
 

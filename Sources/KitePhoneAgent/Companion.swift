@@ -39,6 +39,9 @@ struct PhoneEvent: Equatable, Sendable {
     var when: Int64 = 0
     var actions: [NoteAction] = []
     var picture: String?
+    /// Already in the phone's tray when the events stream opened (companion 1.0.44: sent then, newest 24, oldest
+    /// first): shown quietly. Only a JSON true counts.
+    var earlier = false
 
     init(_ type: String) { self.type = type }
 }
@@ -77,12 +80,13 @@ enum Companion {
     static let wallpaperUri = "content://\(authority)/wallpaper"
     static let eventsUri = "content://\(authority)/events"
     static let packagesUri = "content://\(authority)/packages"
+    /// 44 (1.0.44): the notifications already in the phone's tray sent when the events stream opens ("earlier");
     /// 43 (1.0.43): double tap to wake while dark (ScreenBridge.Taps); 42 (1.0.42): app displays kept from timing out (ScreenBridge); 41 (1.0.41): managed sleep (ScreenBridge, managed_sleep, dark); 40 (1.0.40): low-latency Wi-Fi only over
     /// Wi-Fi (wifi_link), one lock; 39: the real media volume, full while streaming; 37: MEDIA, the media volume in
     /// hello and media events; 34: DUMP; 28: a computer's fast-charging USB-C cable is a computer's; 27:
     /// notifications, clipboard, ringer, photos, packages; 26: the wallpaper, MIRROR; 25: the KiteOS lock, icon
-    /// bundles (Windows Companion.MinVersion, the pinned APK 1.0.43).
-    static let minVersion = 43
+    /// bundles (Windows Companion.MinVersion, the pinned APK 1.0.44).
+    static let minVersion = 44
     static let grant = "android.permission.WRITE_SECURE_SETTINGS"
     static let setupActivity = package + "/.SetupActivity"
     static let awakeActivity = package + "/.AwakeActivity"
@@ -304,6 +308,7 @@ enum Companion {
         e.when = doc["when"]?.integer ?? 0
         e.actions = Array(actions.prefix(3))
         e.picture = doc["picture"]?.string
+        e.earlier = doc["earlier"]?.isTrue ?? false
         return e
     }
 

@@ -221,9 +221,26 @@ import Testing
         var quiet = PhoneSettings()
         quiet.sound = false
         #expect(SettingsStore.load(path) == quiet)
+        // the picture quality window open at: a choice, else Automatic (KiteOS load_settings)
+        var sixty = PhoneSettings()
+        sixty.quality = 60
+        try SettingsStore.save(path, sixty)
+        #expect(SettingsStore.load(path) == sixty)
+        #expect(try JSONDecoder().decode(PhoneSettings.self, from: Data(contentsOf: URL(fileURLWithPath: path))) == sixty)
+        for bad in [#"{"quality": 65}"#, #"{"quality": "80"}"#, #"{"quality": -1}"#, #"{"quality": true}"#] {
+            try Data(bad.utf8).write(to: URL(fileURLWithPath: path))
+            #expect(SettingsStore.load(path).quality == 0, "\(bad)")
+            #expect(try JSONDecoder().decode(PhoneSettings.self, from: Data(bad.utf8)).quality == 0, "\(bad)")
+        }
         #expect(SettingsStore.with(PhoneSettings(), "evil", true) == nil)
         #expect(SettingsStore.with(PhoneSettings(), "start_at_login", false)?.startAtLogin == false)
         Files.remove(dir)
+    }
+
+    @Test func noteBadgeText() {
+        #expect(NoteBadge.text(0) == "" && NoteBadge.text(-2) == "")
+        #expect(NoteBadge.text(1) == "1" && NoteBadge.text(9) == "9")
+        #expect(NoteBadge.text(10) == "9+" && NoteBadge.text(250) == "9+")
     }
 
     @Test func fitIsRememberedPerApp() throws {

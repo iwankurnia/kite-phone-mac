@@ -216,6 +216,8 @@ final class RemoteFrame: AppFrame {
     private var started = false
     private var helloTimer: Timer?
     private(set) var launchToken = 0
+    /// The Dock badge as last set (sent again when a window app connects).
+    private(set) var badge = ""
 
     func newLaunch() -> Int {
         launchToken += 1
@@ -278,6 +280,12 @@ final class RemoteFrame: AppFrame {
         channel.send(.qualityMenu)
     }
 
+    func setBadge(_ text: String) {
+        guard !closed, text != badge else { return }
+        badge = text
+        channel?.send(.badge(text))
+    }
+
     /// The agent opened another window for this app: this one is no longer its.
     func detach() {
         onStarted = nil; onFps = nil; onEnded = nil; onFitPressed = nil; onQualityChosen = nil; onDisplayId = nil
@@ -312,6 +320,7 @@ final class RemoteFrame: AppFrame {
         Log.write("window", "\(appId): window app connected")
         NSApp?.yieldActivation(toApplicationWithBundleIdentifier: bundleId)
         channel.send(.open(request))
+        if !badge.isEmpty { channel.send(.badge(badge)) }
     }
 
     func received(_ e: FrameWire.Event) {

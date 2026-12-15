@@ -75,4 +75,15 @@ public enum PhoneResolution {
     }
 
     public static func isStep(_ quality: Int) -> Bool { qualitySteps.contains(quality) }
+
+    /// Settings' "Picture quality" (KiteOS QUALITY_CHOICES; owner, 2026-12-15): 0 is Automatic, else a step.
+    public static let qualityChoices = [0] + qualitySteps
+
+    public static func isChoice(_ quality: Int) -> Bool { qualityChoices.contains(quality) }
+
+    /// KiteOS default_quality(scale, chosen): a window's quality when it opens: CHOSEN (Settings' step), or when that
+    /// is 0 (Automatic) or not a step, quality(for:) the screen.
+    public static func quality(for backing: Double, chosen: Int) -> Int {
+        isStep(chosen) ? chosen : quality(for: backing)
+    }
 }

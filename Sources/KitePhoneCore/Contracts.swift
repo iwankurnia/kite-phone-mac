@@ -47,6 +47,15 @@ public protocol PhoneAgent: AnyObject {
     func forget(phoneId: String)
     func disconnect(phoneId: String)
     func setSetting(_ name: String, _ value: Bool) throws
+    /// Settings' "Picture quality": the per cent app windows open at (PhoneResolution.qualitySteps), 0 for
+    /// Automatic; BadSetting for anything else. Windows open now keep theirs.
+    func setQuality(_ percent: Int) throws
+    /// How many of the phone's notifications are shown on this Mac now, per app (package -> count; KiteOS
+    /// sessions.note_counts): the Apps tab's badges.
+    func noteCounts(phoneId: String) -> [String: Int]
+    /// noteCounts changed (a phone notification was shown here, or went: removed on the phone, dismissed here).
+    /// Raised on the main thread, after the change; several clients listen: add, do not assign.
+    func addNoteCountsHandler(_ handler: @escaping @MainActor () -> Void)
     /// Cached status (10 s fresh); a background read is started when older. nil until the first read.
     func phoneStatus(phoneId: String) -> PhoneStatus?
     func reconnect(phoneId: String)
@@ -100,6 +109,13 @@ public protocol PhoneLibrary: AnyObject {
     func open(phoneId: String, phonePath: String) async throws
     /// Pulls into the cache and returns the local paths, for a drag out of the Phone window.
     func pullForDrag(phoneId: String, phonePaths: [String]) async throws -> [String]
+}
+
+public extension PhoneAgent {
+    /// An agent that cannot (the demos' and tests' fakes): no quality setting, no badges.
+    func setQuality(_ percent: Int) throws {}
+    func noteCounts(phoneId: String) -> [String: Int] { [:] }
+    func addNoteCountsHandler(_ handler: @escaping @MainActor () -> Void) {}
 }
 
 public extension PhoneLibrary {
@@ -231,6 +247,8 @@ public protocol AppFrame: AnyObject {
     func setFit(_ fitIsPhone: Bool)
     /// Opens the title bar's picture quality menu (KitePhone quality APP-ID).
     func showQualityMenu()
+    /// The app's notification badge (NoteBadge.text; "" for none): the window app's Dock icon shows it.
+    func setBadge(_ text: String)
 
     /// The first picture is shown (KiteOS: the window took the splash's place).
     var onStarted: (@MainActor () -> Void)? { get set }
@@ -246,6 +264,11 @@ public protocol AppFrame: AnyObject {
     var onDisplayId: (@MainActor (Int) -> Void)? { get set }
 }
 
+public extension AppFrame {
+    /// A frame without a Dock icon of its own (in the resident app, the tests' fakes): nothing to show.
+    func setBadge(_ text: String) {}
+}
+
 // ------------------------------------------------------------------------------------------------------
 // Mac integration (KitePhoneMac), used by the agent and the app.
 
@@ -255,9 +278,12 @@ public protocol Notifier: AnyObject {
     /// An agent message (KiteOS notify-send -a Phone).
     func notify(_ text: String)
     /// A phone notification: sender = app name, icon = app PNG, picture = sender picture PNG or "",
-    /// buttons = up to 3 (index, title). The same key replaces.
+    /// buttons = up to 3 (index, title). The same key replaces. quiet: one already in the phone's tray when the
+    /// events stream opened (companion 1.0.44's "earlier"; KiteOS x-kite-quiet): into Notification Centre only,
+    /// no banner and no sound.
     func showPhoneNotification(key: String, phoneId: String, package: String, app: String, title: String,
-                               text: String, iconPng: String, picturePng: String, buttons: [(index: Int, title: String)])
+                               text: String, iconPng: String, picturePng: String, buttons: [(index: Int, title: String)],
+                               quiet: Bool)
     func removePhoneNotification(key: String)
     func removeAllPhoneNotifications()
     /// A click on the body (Open): key.

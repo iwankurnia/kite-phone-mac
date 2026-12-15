@@ -125,6 +125,12 @@ import Testing
         #expect(PhoneResolution.scale(1, quality: 50) == 0.5)  // KiteOS MIN_DRAW
         #expect(PhoneResolution.scale(1) == 1.0)
         #expect(PhoneResolution.isStep(60) && !PhoneResolution.isStep(65))
+        // Settings' "Picture quality" (owner, 2026-12-15): 0 is Automatic, the screen's default; a step is used as it is
+        #expect(PhoneResolution.qualityChoices == [0, 100, 90, 80, 70, 60, 50])
+        #expect(PhoneResolution.isChoice(0) && PhoneResolution.isChoice(50) && !PhoneResolution.isChoice(65))
+        #expect(PhoneResolution.quality(for: 2, chosen: 0) == 80 && PhoneResolution.quality(for: 1, chosen: 0) == 100)
+        #expect(PhoneResolution.quality(for: 2, chosen: 60) == 60 && PhoneResolution.quality(for: 1, chosen: 50) == 50)
+        #expect(PhoneResolution.quality(for: 2, chosen: 65) == 80)
         let infinix = [1080, 2400, 420]
         let mbp = ScreenInfo(width: 1512, height: 944, scale: 2)
         var p = Streaming.plan(phoneScreen: infinix, screen: mbp, follow: true, isScreen: false)

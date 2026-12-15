@@ -388,7 +388,8 @@ enum LauncherFixture {
 @Suite struct FrameWireTests {
     @Test func commandsRoundTrip() {
         let r = LauncherFixture.request("p1", "com.a")
-        for c: FrameWire.Command in [.open(r), .restart(r), .activate, .close, .setFit(true), .setFit(false), .qualityMenu, .quit] {
+        for c: FrameWire.Command in [.open(r), .restart(r), .activate, .close, .setFit(true), .setFit(false), .qualityMenu, .quit,
+                                       .badge("3"), .badge("9+"), .badge("")] {
             let line = FrameWire.encode(c)
             #expect(!line.contains("\n"))
             #expect(FrameWire.decodeCommand(line) == c)
@@ -396,6 +397,8 @@ enum LauncherFixture {
         #expect(FrameWire.encode(.activate) == #"{"frame":"activate"}"#)
         #expect(FrameWire.encode(.setFit(true)) == #"{"fit":true,"frame":"setFit"}"#)
         #expect(FrameWire.encode(.qualityMenu) == #"{"frame":"qualityMenu"}"#)
+        #expect(FrameWire.encode(.badge("3")) == #"{"frame":"badge","text":"3"}"#)
+        #expect(FrameWire.decodeCommand(#"{"frame":"badge"}"#) == .badge(""))
         var sixty = r
         sixty.quality = 60
         #expect(FrameWire.decodeCommand(FrameWire.encode(.open(sixty))) == .open(sixty))   // the window's quality travels

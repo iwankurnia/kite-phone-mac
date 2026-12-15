@@ -22,6 +22,12 @@ import Testing
         #expect(notified?["ok"]?.isTrue == true && r.notifier.toasts.contains("Hello"))
         let set = JSONValue.parse(await server.handle(#"{"method":"SetSetting","args":["screen_off","true"]}"#))
         #expect(set?["ok"]?.isTrue == true && r.agent.state.settings.screenOff)
+        let quality = JSONValue.parse(await server.handle(#"{"method":"SetSetting","args":["quality",70]}"#))
+        #expect(quality?["ok"]?.isTrue == true && r.agent.state.settings.quality == 70)
+        let auto = JSONValue.parse(await server.handle(#"{"method":"SetSetting","args":["quality","auto"]}"#))
+        #expect(auto?["ok"]?.isTrue == true && r.agent.state.settings.quality == 0)
+        let badQuality = JSONValue.parse(await server.handle(#"{"method":"SetSetting","args":["quality","65"]}"#))
+        #expect(badQuality?["error"]?["name"]?.string == "BadSetting" && r.agent.state.settings.quality == 0)
         let nobody = JSONValue.parse(await server.handle(#"{"method":"Forget","args":["nobody"]}"#))
         #expect(nobody?["error"]?["name"]?.string == "NoPhone")
         let status = JSONValue.parse(await server.handle(#"{"method":"GetPhoneStatus","args":["aq1serial"]}"#))
@@ -87,6 +93,9 @@ import Testing
         #expect(throws: Cli.CliError.self) { try Cli.pick([], []) }
         #expect(Cli.isCommand(["status"]) && Cli.isCommand(["launch", "com.x"]) && Cli.isCommand(["--help"]))
         #expect(!Cli.isCommand([]) && !Cli.isCommand(["-psn_0_12345"]) && !Cli.isCommand(["--menu-bar"]))
+        #expect(Cli.isCommand(["quality", "phone.p1.com.x"]))
+        #expect(Cli.qualityChoice("auto") == 0 && Cli.qualityChoice("80") == 80 && Cli.qualityChoice("50%") == 50)
+        #expect(Cli.qualityChoice("65") == nil && Cli.qualityChoice("high") == nil && Cli.qualityChoice("") == nil)
         #expect(Cli.settingNames.map(\.name).allSatisfy { PhoneSettings.boolNames.contains($0) })
         #expect(Cli.openArgs().contains("--menu-bar"))
     }

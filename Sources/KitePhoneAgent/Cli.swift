@@ -32,6 +32,7 @@ public enum Cli {
                                                button; that window only)
           set SETTING on|off                   screen-off, sound, prefer-cable, link, notifications,
                                                clipboard, vibrate, start-at-login
+          set quality auto|100|90|80|70|60|50  the picture quality app windows open at
           show                                 the Phone window
           start                                start KiteOS Phone in the menu bar if a phone is paired
           quit                                 quit KiteOS Phone (its windows close, adb stops); returns
@@ -48,7 +49,7 @@ public enum Cli {
 
     static let commands: Set<String> = [
         "state", "pair", "pair-code", "connect", "apps", "refresh", "launch", "close", "forget", "disconnect",
-        "reconnect", "screen", "status", "volume", "ringer", "media", "restart-adb", "keys", "fit", "set", "show",
+        "reconnect", "screen", "status", "volume", "ringer", "media", "restart-adb", "keys", "fit", "quality", "set", "show",
         "start", "quit", "help", "-h", "--help",
     ]
 
@@ -160,6 +161,11 @@ public enum Cli {
                 throw CliError("KitePhone quality phone.<phone>.<package>", 2)
             }
             _ = try client.call("QualityMenu", .string(phone), .string(pkg))
+        case "set" where rest.first == "quality":
+            guard rest.count == 2, let q = qualityChoice(rest[1]) else {
+                throw CliError("KitePhone set quality auto|" + PhoneResolution.qualitySteps.map(String.init).joined(separator: "|"), 2)
+            }
+            _ = try client.call("SetSetting", .string("quality"), .int(Int64(q)))
         case "set":
             guard rest.count == 2, let name = settingNames.first(where: { $0.cli == rest[0] })?.name,
                   rest[1] == "on" || rest[1] == "off" else {
@@ -171,6 +177,12 @@ public enum Cli {
             return 2
         }
         return 0
+    }
+
+    /// `set quality WORD`: "auto" (0) or a step; nil for anything else.
+    static func qualityChoice(_ word: String) -> Int? {
+        let q = word == "auto" ? 0 : (Int(word.hasSuffix("%") ? String(word.dropLast()) : word) ?? -1)
+        return PhoneResolution.isChoice(q) ? q : nil
     }
 
     /// KiteOS phonectl: a launch whose output nobody reads (stdout is not a terminal) is told as a notification.

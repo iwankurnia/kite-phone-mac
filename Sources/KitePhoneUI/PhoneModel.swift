@@ -56,6 +56,9 @@ final class PhoneModel: ObservableObject {
     @Published private(set) var showVolume = false
     /// The Apps tab's search.
     @Published var appSearch = ""
+    /// The phone's notifications shown on this Mac now, per app (package -> count): the Apps tab's badges (KiteOS
+    /// note_counts; owner, 2026-12-15). Read when the agent says they changed, never on a timer.
+    @Published private(set) var noteCounts: [String: Int] = [:]
 
     let photos: PhotosModel
     let files: FilesModel
@@ -78,6 +81,7 @@ final class PhoneModel: ObservableObject {
         for p in [photos, files, manage] as [LibraryModel] { p.host = self }
         agent.addChangedHandler { [weak self] in self?.changed() }
         agent.addMessageHandler { [weak self] kind, text in self?.onMessage(kind, text) }
+        agent.addNoteCountsHandler { [weak self] in self?.noteCountsChanged() }
     }
 
     // ------------------------------------------------------------------------------------ the window
@@ -92,6 +96,16 @@ final class PhoneModel: ObservableObject {
 
     private func changed() {
         if visible { refresh() } else { stale = true }
+    }
+
+    /// The badges: read now while the window shows, else when it shows again (refresh, showPhone).
+    private func noteCountsChanged() {
+        if visible { readNoteCounts() } else { stale = true }
+    }
+
+    private func readNoteCounts() {
+        let counts = phone.map { agent.noteCounts(phoneId: $0.id) } ?? [:]
+        if counts != noteCounts { noteCounts = counts }
     }
 
     /// Keep-alive and status polling only while they are needed (KiteOS ping, on_status_timer).
@@ -216,6 +230,7 @@ final class PhoneModel: ObservableObject {
         }
         let list = agent.listApps(phoneId: ph.id)
         if list != apps { apps = list }
+        readNoteCounts()
         if visible && page == "main" { askStatus() }
     }
 
@@ -392,6 +407,11 @@ final class PhoneModel: ObservableObject {
 
     func setSetting(_ name: String, _ on: Bool) {
         call { try agent.setSetting(name, on) }
+    }
+
+    /// Settings' "Picture quality" (0: Automatic).
+    func setQuality(_ percent: Int) {
+        call { try agent.setQuality(percent) }
     }
 
     func pairWithCode(address: String, code: String) {

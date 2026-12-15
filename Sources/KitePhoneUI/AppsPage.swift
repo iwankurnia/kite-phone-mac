@@ -62,7 +62,7 @@ struct AppsPage: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 92, maximum: 92), spacing: 4, alignment: .top)],
                               alignment: .leading, spacing: 4) {
                         ForEach(shown, id: \.package) { a in
-                            AppTile(app: a) { model.launch(a.package) }
+                            AppTile(app: a, notes: model.noteCounts[a.package] ?? 0) { model.launch(a.package) }
                         }
                     }
                     .padding(.horizontal, 20)
@@ -79,9 +79,11 @@ struct AppsPage: View {
     }
 }
 
-/// One app: its icon and name; a click opens it in its own window.
+/// One app: its icon and name, and how many of its notifications are on this Mac (a red badge on the icon's top
+/// right, as KiteOS Start); a click opens it in its own window.
 struct AppTile: View {
     let app: AppEntry
+    var notes = 0
     let open: () -> Void
     private let hover = State(initialValue: false)
 
@@ -89,6 +91,12 @@ struct AppTile: View {
         Button(action: open) {
             VStack(spacing: 6) {
                 AppIcon(path: app.icon, size: 48)
+                    .overlay(alignment: .topTrailing) {
+                        if notes > 0 {
+                            NoteBadgeView(text: NoteBadge.text(notes))
+                                .offset(x: 7, y: -5)        // it stands half out past the icon's corner
+                        }
+                    }
                 Text(app.label)
                     .font(.system(size: 12))
                     .multilineTextAlignment(.center)
@@ -104,6 +112,23 @@ struct AppTile: View {
         .buttonStyle(.plain)
         .onHover { hover.wrappedValue = $0 }
         .help(app.label)
-        .accessibilityLabel(app.label)
+        .accessibilityLabel(notes > 0 ? "\(app.label), \(notes) notification\(notes == 1 ? "" : "s")" : app.label)
+    }
+}
+
+/// The red notification badge (KiteOS .kite-phone-badge: #e0323b, white bold text, round).
+struct NoteBadgeView: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 4)
+            .frame(minWidth: 17, minHeight: 17)
+            .background(Capsule().fill(Color(red: 0xe0 / 255.0, green: 0x32 / 255.0, blue: 0x3b / 255.0)))
+            .accessibilityHidden(true)
     }
 }

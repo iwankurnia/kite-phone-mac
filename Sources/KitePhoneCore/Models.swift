@@ -16,12 +16,16 @@ public struct PhoneSettings: Codable, Equatable, Sendable {
     /// phone is paired (the Windows edition's start_at_sign_in).
     public var startAtLogin = true
     public var active = ""
+    /// The picture quality an app window opens at, in per cent (KiteOS sessions.DEFAULTS "quality"; owner,
+    /// 2026-12-15: "set default picture quality for app streaming"): one of PhoneResolution.qualitySteps, or 0 for
+    /// Automatic (PhoneResolution.quality(for:) the screen). A window's own quality button still changes that window.
+    public var quality = 0
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case screenOff = "screen_off", sound, preferCable = "prefer_cable", link, notifications, clipboard,
-             vibrate, startAtLogin = "start_at_login", active
+             vibrate, startAtLogin = "start_at_login", active, quality
     }
 
     /// Missing keys keep their defaults (a settings file from an older version).
@@ -37,6 +41,8 @@ public struct PhoneSettings: Codable, Equatable, Sendable {
         vibrate = try c.decodeIfPresent(Bool.self, forKey: .vibrate) ?? d.vibrate
         startAtLogin = try c.decodeIfPresent(Bool.self, forKey: .startAtLogin) ?? d.startAtLogin
         active = try c.decodeIfPresent(String.self, forKey: .active) ?? d.active
+        let q = (try? c.decodeIfPresent(Int.self, forKey: .quality)) ?? nil
+        quality = q.map { PhoneResolution.isChoice($0) ? $0 : 0 } ?? d.quality
     }
 
     /// The names setSetting accepts (all booleans).
@@ -149,6 +155,14 @@ public struct AppEntry: Codable, Equatable, Hashable, Sendable {
         iconHash = try c.decodeIfPresent(String.self, forKey: .iconHash) ?? ""
         icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
     }
+}
+
+/// A phone app's notification badge (KiteOS sessions.badge_text; owner, 2026-12-15): how many of its phone
+/// notifications are shown on this Mac now, on the app's tile in the Phone window's Apps tab and on its window
+/// app's Dock icon.
+public enum NoteBadge {
+    /// "" for none, "1" to "9", "9+" above nine (as the KiteOS bell).
+    public static func text(_ count: Int) -> String { count <= 0 ? "" : (count > 9 ? "9+" : String(count)) }
 }
 
 public struct MediaInfo: Codable, Equatable, Sendable {

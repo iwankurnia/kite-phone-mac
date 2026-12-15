@@ -124,15 +124,19 @@ extension Agent {
         let picture = notePicture(key, ev)
         // the notification's text is plain (no markup to escape, unlike the freedesktop body)
         let summary = ev.title.isEmpty ? ev.app : ev.title
+        // one already in the phone's tray when the stream opened (companion 1.0.44) comes quietly; sent again after a
+        // reconnect, the same key replaces the one shown
         notifier.showPhoneNotification(key: key, phoneId: phoneId, package: ev.package, app: ev.app, title: summary,
                                        text: ev.text, iconPng: !icon.isEmpty && Files.exists(icon) ? icon : "",
-                                       picturePng: picture ?? "", buttons: ev.actions.map { (index: $0.index, title: $0.title) })
+                                       picturePng: picture ?? "", buttons: ev.actions.map { (index: $0.index, title: $0.title) },
+                                       quiet: ev.earlier)
         notes[SessionKey(phoneId, ev.key)] = key
         if let old = noteInfo[key]?.picture, old != picture { Files.remove(old) }
         noteOrder.removeAll { $0 == key }
         noteOrder.append(key)
         noteInfo[key] = NoteInfo(phone: phoneId, key: ev.key, package: ev.package, picture: picture)
         while noteOrder.count > Agent.notesKept { forgetNote(noteOrder[0]) }
+        noteCountsChanged()
     }
 
     /// The sender's picture (a contact's photo) as a file the notification can show.
@@ -154,7 +158,39 @@ extension Agent {
         let ref = SessionKey(info.phone, info.key)
         if notes[ref] == key { notes[ref] = nil }
         if let p = info.picture { Files.remove(p) }
+        noteCountsChanged()
         return info
+    }
+
+    // ------------------------------------------------------------------ badges
+    /// KiteOS sessions.note_counts: how many of the phone's notifications are shown here now, per app.
+    public func noteCounts(phoneId: String) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for info in noteInfo.values where info.phone == phoneId && Names.validPackage(info.package) {
+            counts[info.package, default: 0] += 1
+        }
+        return counts
+    }
+
+    public func addNoteCountsHandler(_ handler: @escaping @MainActor () -> Void) { noteCountsHandlers.append(handler) }
+
+    /// The notes shown changed: the Apps tab and the open windows' Dock icons are told once, after the change (a burst
+    /// of earlier notifications is one telling). Nothing is looked at in between.
+    func noteCountsChanged() {
+        if noteCountsPosted { return }
+        noteCountsPosted = true
+        rt.post { [weak self] in
+            guard let self else { return }
+            self.noteCountsPosted = false
+            for s in self.sessions.values { self.showBadge(s) }
+            for h in self.noteCountsHandlers { h() }
+        }
+    }
+
+    /// The window app's Dock badge for S's app (not the phone's own screen).
+    func showBadge(_ s: Session) {
+        guard let frame = s.frame, s.package != Streaming.screen else { return }
+        frame.setBadge(NoteBadge.text(noteCounts(phoneId: s.phoneId)[s.package] ?? 0))
     }
 
     func forgetAllNotes() {

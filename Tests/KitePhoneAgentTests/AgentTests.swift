@@ -626,6 +626,83 @@ import Testing
         a.shutdown()
     }
 
+    /// Companion 1.0.44 sends the notifications already in the phone's tray when the stream opens ("earlier"): they
+    /// come quietly, and sent again after a reconnect they replace the ones shown (owner, 2026-12-15).
+    @Test func earlierNotificationsComeQuietlyAndOnce() {
+        let r = Rig.connected()
+        let a = r.agent
+        a.start()
+        a.onEvent("aq1serial", #"{"type":"posted","key":"k1","package":"com.x","title":"Ann","earlier":true}"#)
+        let k1 = Agent.noteKey("aq1serial", "k1"), k2 = Agent.noteKey("aq1serial", "k2")
+        #expect(r.notifier.notes[k1]?.quiet == true)
+        // a live one is shown as before
+        a.onEvent("aq1serial", #"{"type":"posted","key":"k2","package":"com.x","title":"Bob"}"#)
+        #expect(r.notifier.notes[k2]?.quiet == false)
+        // the phone reconnects: the same ones again, under the same keys, replace the ones shown
+        a.onEvent("aq1serial", #"{"type":"posted","key":"k1","package":"com.x","title":"Ann","earlier":true}"#)
+        a.onEvent("aq1serial", #"{"type":"posted","key":"k2","package":"com.x","title":"Bob","earlier":true}"#)
+        #expect(r.notifier.shown == [k1, k2, k1, k2])
+        #expect(r.notifier.notes.count == 2 && a.noteInfo.count == 2)
+        #expect(r.notifier.notes[k2]?.quiet == true)
+        a.shutdown()
+    }
+
+    /// The Apps tab's badges and the window apps' Dock badges: the phone's notifications shown here, per app, told
+    /// when they change (KiteOS note_counts; owner, 2026-12-15).
+    @Test func badgesCountTheNotificationsShownHere() async throws {
+        let r = Rig.connected()
+        let a = r.agent
+        a.start()
+        try a.reg.saveApps("aq1serial", [AppRecord("com.x", "X"), AppRecord("com.y", "Y")], "scrcpy")
+        var told = 0
+        a.addNoteCountsHandler { told += 1 }
+        try await a.launchApp(phoneId: "aq1serial", package: "com.x")
+        let frame = try #require(r.frames.frames.last)
+        #expect(frame.badges == [""])                       // set as it opens: none yet
+        a.onEvent("aq1serial", #"{"type":"posted","key":"k1","package":"com.x","title":"Ann"}"#)
+        #expect(told == 1 && frame.badges.last == "1")
+        a.onEvent("aq1serial", #"{"type":"posted","key":"k2","package":"com.y","title":"Bob"}"#)
+        #expect(a.noteCounts(phoneId: "aq1serial") == ["com.x": 1, "com.y": 1])
+        #expect(frame.badges.last == "1")
+        for i in 3...12 {
+            a.onEvent("aq1serial", #"{"type":"posted","key":"k\#(i)","package":"com.x","title":"N"}"#)
+        }
+        #expect(a.noteCounts(phoneId: "aq1serial")["com.x"] == 11 && frame.badges.last == "9+")
+        // dismissed here, removed on the phone: counted down
+        r.notifier.onDismissed?(Agent.noteKey("aq1serial", "k1"))
+        #expect(a.noteCounts(phoneId: "aq1serial")["com.x"] == 10)
+        for i in 3...12 { a.onEvent("aq1serial", #"{"type":"removed","key":"k\#(i)"}"#) }
+        #expect(a.noteCounts(phoneId: "aq1serial") == ["com.y": 1] && frame.badges.last == "")
+        #expect(a.noteCounts(phoneId: "other").isEmpty)
+        // notifications switched off: none left
+        try a.setSetting("notifications", false)
+        #expect(a.noteCounts(phoneId: "aq1serial").isEmpty)
+        a.shutdown()
+    }
+
+    /// Settings' "Picture quality" (KiteOS SetSetting quality; owner, 2026-12-15): each window opens at it; a window's
+    /// own button still changes that window only.
+    @Test func defaultPictureQualityFromSettings() async throws {
+        let r = Rig.connected()
+        r.agent.reg.setScreen("aq1serial", [1080, 2400, 420])
+        let a = r.agent
+        try a.setQuality(60)
+        #expect(a.state.settings.quality == 60 && SettingsStore.load(r.places.settingsFile).quality == 60)
+        try await a.launchApp(phoneId: "aq1serial", package: "com.zhiliaoapp.musically")
+        let first = try #require(r.frames.frames.last)
+        #expect(first.request.quality == 60 && first.request.displayDpi == 192)
+        first.chooseQuality(90)
+        #expect(r.frames.frames.last?.request.quality == 90 && a.state.settings.quality == 60)
+        #expect(throws: PhoneError("BadSetting", "Picture quality is 0 (automatic) or one of 100, 90, 80, 70, 60, 50.")) {
+            try a.setQuality(65)
+        }
+        #expect(a.state.settings.quality == 60)
+        try a.setQuality(0)
+        r.frames.frames.last?.userCloses()
+        try await a.launchApp(phoneId: "aq1serial", package: "com.zhiliaoapp.musically")
+        #expect(r.frames.frames.last?.request.quality == 80)    // Automatic: 80 % on a Retina screen
+    }
+
     @Test func clipboardBothWays() throws {
         let r = Rig()
         r.adb.props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""]

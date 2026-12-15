@@ -203,6 +203,15 @@ public final class SocketServer {
         return Int(d)
     }
 
+    /// Settings' "Picture quality": a number or its text ("80"); "auto" or 0 for Automatic.
+    static func quality(_ a: [JSONValue], _ i: Int) throws -> Int {
+        if i < a.count {
+            if let d = a[i].number, d.isFinite, abs(d) < 1000 { return Int(d) }
+            if let s = a[i].string { return s == "auto" ? 0 : (Int(s) ?? -1) }
+        }
+        throw PhoneError("BadSetting", "Picture quality is 0 (automatic) or a step.")
+    }
+
     private static func bool(_ a: [JSONValue], _ i: Int) throws -> Bool {
         if i < a.count {
             if let b = a[i].bool { return b }
@@ -251,7 +260,13 @@ public final class SocketServer {
         case "CloseApp": agent.closeApp(phoneId: try S.str(a, 0, "phone"), package: try S.str(a, 1, "package"))
         case "Forget": try agent.forgetChecked(try S.str(a, 0, "phone"))
         case "Disconnect": try agent.disconnectChecked(try S.str(a, 0, "phone"))
-        case "SetSetting": try agent.setSetting(try S.str(a, 0, "name"), try S.bool(a, 1))
+        case "SetSetting":
+            let name = try S.str(a, 0, "name")
+            if name == "quality" {
+                try agent.setQuality(try S.quality(a, 1))
+            } else {
+                try agent.setSetting(name, try S.bool(a, 1))
+            }
         case "Keys": return (.string(S.keysText), false)
         case "GetPhoneStatus":
             guard let st = try agent.getPhoneStatus(try S.str(a, 0, "phone")) else { return (.null, false) }
