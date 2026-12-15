@@ -69,6 +69,16 @@ codesign --force --sign - --identifier org.kiteos.Phone.window "$app/Contents/He
 codesign --force --sign - --identifier org.kiteos.Phone "$app"
 codesign --verify --strict "$app"
 
+# The launch splash drawn off screen (no window), light and dark, for a look without a Mac at hand:
+# out/splash-preview-light.png and -dark.png. A failure only warns.
+rm -f "$out"/splash-preview-*.png
+if "$app/Contents/Helpers/KitePhoneWindow" --splash-preview "$out" Resources/AppIcon.icns >"$out/splash.log" 2>&1; then
+  echo "Splash preview: $out/splash-preview-light.png, $out/splash-preview-dark.png"
+else
+  echo "warning: splash preview failed: $(tr '\n' ' ' <"$out/splash.log")"
+fi
+rm -f "$out/splash.log"
+
 zip="$out/KitePhone-$version-macos.zip"
 rm -f "$zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"

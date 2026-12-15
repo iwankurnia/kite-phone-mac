@@ -237,6 +237,12 @@ final class WindowApp: NSObject, NSApplicationDelegate {
     }
 }
 
+// build.sh: the launch splash drawn off screen, light and dark (SplashPreview), for a look without a Mac at hand
+if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--splash-preview" {
+    let args = CommandLine.arguments
+    exit(MainActor.assumeIsolated { SplashPreview.write(to: args[2], iconPath: args.count > 3 ? args[3] : "") })
+}
+
 let info = Bundle.main.infoDictionary ?? [:]
 guard let appId = info["KitePhoneAppId"] as? String, let phoneId = info["KitePhonePhoneId"] as? String,
       let package = info["KitePhonePackage"] as? String else {

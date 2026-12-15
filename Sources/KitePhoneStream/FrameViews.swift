@@ -8,8 +8,10 @@
 //     comes left of minimise, its fit switch last" — the Mac keeps minimise at the left). Keys (a keyboard, filled
 //     while mapped keys are on) opens a small menu: Mapped Keys ⌃⌘K, Edit Keys… (KeyEditorView). Quality (a gauge,
 //     left of Keys, as kite-decor) opens the picture quality menu: 100 % to 50 %, the window's own ticked.
-//   splash: the app's icon (96 pt, or the generic phone), its name and a spinner until the first picture;
-//     after LONGEST_S (20 s) without one, "Could not open <name>." and a Close button.
+//   splash: KiteOS's icon-only splash (owner, 2026-12-15): the app's icon (96 pt, or the generic phone) on a round
+//     backdrop with a ring turning round it, no name; at first in a window of its own (LaunchSplash.swift) while this
+//     window waits out of sight, here when the stream starts again in a window in sight. After LONGEST_S (20 s)
+//     without a picture, "Could not open <name>." and a Close button.
 import AppKit
 
 @MainActor
@@ -129,9 +131,9 @@ final class TitleBarView: NSView {
 
 @MainActor
 final class SplashView: NSView {
-    let icon = NSImageView()
-    let name = NSTextField(labelWithString: "")
-    let spinner = NSProgressIndicator()
+    /// KiteOS's icon-only splash (LaunchSplash.swift's disc), for a window already in sight: when the stream starts
+    /// again in it (another fit, quality or codec) and when it could not open.
+    let disc = SplashDiscView(frame: NSRect(x: 0, y: 0, width: SplashLook.side, height: SplashLook.side))
     let failure = NSTextField(wrappingLabelWithString: "")
     let close = NSButton(title: "Close", target: nil, action: nil)
     private(set) var failed = false
@@ -139,20 +141,13 @@ final class SplashView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        name.font = .systemFont(ofSize: 20)                  // kite-phone-splash-name: 15 pt (Windows: 20 px)
-        name.alignment = .center
-        name.lineBreakMode = .byTruncatingTail
-        spinner.style = .spinning
-        spinner.controlSize = .regular
-        spinner.isDisplayedWhenStopped = false
         failure.alignment = .center
         failure.textColor = .secondaryLabelColor
         failure.isHidden = true
         close.bezelStyle = .push
         close.isHidden = true
         close.keyEquivalent = "\r"
-        for v in [icon, name, spinner, failure, close] as [NSView] { addSubview(v) }
+        for v in [disc, failure, close] as [NSView] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -165,52 +160,49 @@ final class SplashView: NSView {
         layer?.backgroundColor = colour
     }
 
-    func reset(title: String, image: NSImage) {
+    /// The icon, the ring not turning yet (the window is out of sight behind the launch splash).
+    func prepare(image: NSImage) {
         failed = false
-        icon.image = image
-        name.stringValue = title
+        disc.stop()
+        disc.icon = image
         failure.isHidden = true
         close.isHidden = true
-        spinner.isHidden = false
-        spinner.startAnimation(nil)
         needsLayout = true
     }
 
-    /// kite-phone-splash after LONGEST_S: "Could not open <name>." and Close.
+    /// In sight: the icon with the ring turning (FPS frames a second).
+    func reset(image: NSImage, framesPerSecond fps: Int) {
+        prepare(image: image)
+        disc.start(framesPerSecond: fps)
+    }
+
+    /// kite-phone-splash after LONGEST_S: the icon without its ring, "Could not open <name>." and Close.
     func showFailure(title: String) {
         failed = true
-        spinner.stopAnimation(nil)
-        spinner.isHidden = true
+        disc.stop()
         failure.stringValue = "Could not open \(title)."
         failure.isHidden = false
         close.isHidden = false
         needsLayout = true
     }
 
-    func stop() { spinner.stopAnimation(nil) }
+    func stop() { disc.stop() }
 
     override func layout() {
         super.layout()
-        let w = bounds.width
-        let nameH = name.intrinsicContentSize.height
-        var parts: CGFloat = 96 + 16 + nameH
+        let w = bounds.width, side = SplashLook.side
         let failH: CGFloat = failed ? failure.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: max(40, w - 40),
                                                                               height: 400)).height ?? 18 : 0
-        if failed { parts += 20 + failH + 16 + 30 } else { parts += 24 + 32 }
-        var y = max(8, (bounds.height - parts) / 2)
-        icon.frame = CGRect(x: (w - 96) / 2, y: y, width: 96, height: 96)
-        y += 96 + 16
-        name.frame = CGRect(x: 16, y: y, width: max(0, w - 32), height: nameH)
-        y += nameH
+        let parts = side + (failed ? 12 + failH + 16 + 30 : 0)
+        var y = max(0, (bounds.height - parts) / 2)
+        disc.frame = CGRect(x: ((w - side) / 2).rounded(), y: y.rounded(), width: side, height: side)
+        y += side
         if failed {
-            y += 20
+            y += 12
             failure.frame = CGRect(x: 20, y: y, width: max(0, w - 40), height: failH)
             y += failH + 16
             let cw = max(96, close.intrinsicContentSize.width + 24)
             close.frame = CGRect(x: (w - cw) / 2, y: y, width: cw, height: 30)
-        } else {
-            y += 24
-            spinner.frame = CGRect(x: (w - 32) / 2, y: y, width: 32, height: 32)
         }
     }
 }

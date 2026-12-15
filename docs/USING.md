@@ -62,7 +62,10 @@ kitephone help                    # every command
 - **The phone's apps** are in the menu-bar panel, in the Phone window and in Spotlight (⌘Space, type the app's
   name), **only while the phone is connected**: they leave Spotlight the moment the phone goes away and come back
   when it reconnects. They are not in the Apps view, so they never mix with your Mac apps.
-- **Open an app** from any of those. It comes to the front as an app of its own, with the phone app's icon in the
+- **Open an app** from any of those. While the phone starts it (a second or two) only the app's icon shows, on a
+  round backdrop with a ring turning round it, where the window will be; then the app's window opens there, centred
+  on the icon. If no picture comes within 20 seconds the window says **Could not open <app>.** with a Close button.
+  It comes to the front as an app of its own, with the phone app's icon in the
   Dock; right-click that icon › Options › **Keep in Dock** to keep it there. While its window is open, a red badge
   on that Dock icon counts the app's phone notifications on the Mac. Opening it again brings its window
   forward. Closing the window (or ⌘Q) closes the app on the phone too (it leaves the phone's recent apps), unless

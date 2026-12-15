@@ -42,6 +42,8 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
     private var splashTimer: Timer?
     private var resizeTimer: Timer?
     private var backTimer: Timer?                       // BackCheck, once, a moment after the last Back
+    /// The icon-only launch splash in this window's place, while the window waits out of sight for its first picture.
+    private var launch: LaunchSplash?
     private var lastResize: (UInt16, UInt16)?
     private var frameW = 0
     private var frameH = 0
@@ -155,9 +157,37 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         window.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
     }
 
+    /// KiteOS kite-phone-splash (owner, 2026-12-15: "show loading only with app icon"): the window comes in out of
+    /// sight (fully transparent, clicks passing through, but placed, key and drawn, so ⌘W and the Dock work as
+    /// always and the picture starts as usual), and the icon-only splash stands in for it, centred where the picture
+    /// will be: the window opens centred on the icon. The first picture (or giving up) brings the window into sight.
     func show() {
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
         window.makeKeyAndOrderFront(nil)
+        showLaunchSplash()
         startSession()
+    }
+
+    private var splashFps: Int { SplashLook.frameRate(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) }
+
+    private func showLaunchSplash() {
+        let ls = LaunchSplash(icon: FrameImages.appIcon(request.iconPng))
+        ls.window.setFrameOrigin(SplashLook.origin(windowFrame: window.frame, bar: barHeight))
+        // a child window: always just above this one, and moved with it
+        window.addChildWindow(ls.window, ordered: .above)
+        ls.start(framesPerSecond: splashFps)
+        launch = ls
+    }
+
+    /// The window takes the splash's place: in sight (where it was put, centred on the icon) and the splash goes.
+    private func reveal() {
+        guard let ls = launch else { return }
+        launch = nil
+        window.removeChildWindow(ls.window)
+        ls.close()
+        window.ignoresMouseEvents = false
+        window.alphaValue = 1
     }
 
     private func startSession() {
@@ -165,8 +195,14 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         started = false
         lastResize = nil
         frameW = 0; frameH = 0
-        splash.isHidden = false
-        splash.reset(title: request.title, image: FrameImages.appIcon(request.iconPng))
+        if launch != nil {
+            // out of sight behind the launch splash: nothing turns here
+            splash.isHidden = true
+            splash.prepare(image: FrameImages.appIcon(request.iconPng))
+        } else {
+            splash.isHidden = false
+            splash.reset(image: FrameImages.appIcon(request.iconPng), framesPerSecond: splashFps)
+        }
         picture.displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
         splashTimer?.invalidate()
         splashTimer = Timer.scheduledTimer(withTimeInterval: Self.longestSeconds, repeats: false) { [weak self] _ in
@@ -231,6 +267,7 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         splashTimer = nil
         splash.stop()
         splash.isHidden = true
+        reveal()
         focusInput()
         // a resize made while connecting reaches the display now
         if request.flex { scheduleResize(delay: 0) }
@@ -244,9 +281,17 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         releaseInput()
         splashTimer?.invalidate()
         splashTimer = nil
-        // the agent closes the window or restarts it; until then the window says what happened
-        splash.isHidden = false
-        splash.showFailure(title: request.title)
+        // the agent closes the window or restarts it; until then the window says what happened. Still out of sight
+        // (it ended before the first picture): the launch splash stays for the agent's retry, and gives up as usual
+        // after LONGEST_S if nothing comes
+        if launch != nil {
+            splashTimer = Timer.scheduledTimer(withTimeInterval: Self.longestSeconds, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.splashTimedOut() }
+            }
+        } else {
+            splash.isHidden = false
+            splash.showFailure(title: request.title)
+        }
         onEnded?(.ended(log: log, started: started))
     }
 
@@ -254,6 +299,9 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         splashTimer = nil
         guard !closed, !started else { return }
         Log.write("stream", "\(request.appId): no picture after \(Int(Self.longestSeconds)) s")
+        // the window comes into sight with the words, in the splash's place
+        reveal()
+        splash.isHidden = false
         splash.showFailure(title: request.title)
     }
 
@@ -364,6 +412,12 @@ final class StreamFrame: NSObject, AppFrame, NSWindowDelegate, PictureInput {
         splashTimer?.invalidate(); splashTimer = nil
         resizeTimer?.invalidate(); resizeTimer = nil
         backTimer?.invalidate(); backTimer = nil
+        if let ls = launch {
+            launch = nil
+            window.removeChildWindow(ls.window)
+            ls.close()
+        }
+        splash.stop()
         session?.stop()
         session = nil
         Log.write("stream", "\(request.appId): window closed\(programmaticClose ? "" : " by the person")")

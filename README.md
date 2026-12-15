@@ -48,6 +48,9 @@ macOS 14 or later with the Command Line Tools (`xcode-select --install`); Xcode 
 ## Releases
 
 Write `docs/release-notes/v<version>.md`, raise `CFBundleShortVersionString` (and `CFBundleVersion`) in
-`Resources/Info.plist`, tag `v<version>` and push the tag: GitHub Actions builds and publishes the zip.
+`Resources/Info.plist`, tag `v<version>` and push the tag. The release is built on a Mac with `./build.sh` and
+published by hand from the tag, with the notes file as its text (GitHub Actions runs only when started by hand).
+`./build.sh` also draws the launch splash off screen, light and dark, to `out/splash-preview-light.png` and
+`-dark.png` (a failure there only warns).
 
 MIT licence; the app carries scrcpy (Apache 2.0) and Google's adb.
